@@ -1,0 +1,56 @@
+{% extends "base.html" %}
+{% from "_macros.html" import empty with context %}
+{% block title %}Complaints{% endblock %}
+{% block page_title %}Complaints{% endblock %}
+{% block page_sub %}Report a problem in the hall — you'll get a notification when it is in process and when it is solved{% endblock %}
+{% block content %}
+<div class="row g-4">
+  <div class="col-lg-5">
+    <div class="card-x">
+      <div class="hd"><i class="fa fa-pen-to-square text-ink-3"></i><h2>New complaint</h2></div>
+      <div class="bd">
+        <form method="POST" enctype="multipart/form-data" class="row g-3">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <div class="col-12"><label class="form-label">What is it about?</label>
+            <select name="category" class="form-select" required>
+              {% for k, c in categories.items() %}<option value="{{ k }}">{{ c.label }}</option>{% endfor %}
+            </select></div>
+          <div class="col-12"><label class="form-label">Subject</label>
+            <input name="subject" class="form-control" maxlength="150" required placeholder="e.g. Ceiling fan not working"></div>
+          <div class="col-12"><label class="form-label">Where?</label>
+            <input name="location" class="form-control" maxlength="80" placeholder="Room {{ p.room_no or '…' }} (default) · 3rd floor washroom · dining hall"></div>
+          <div class="col-12"><label class="form-label">Details</label>
+            <textarea name="description" class="form-control" rows="5" required placeholder="What happened, since when, anything that helps the hall office fix it."></textarea></div>
+          <div class="col-12"><label class="form-label">Photo <span class="text-ink-3 fw-normal">(optional)</span></label>
+            <input type="file" name="photo" accept="image/*" class="form-control"></div>
+          <div class="col-12"><div class="form-check"><input class="form-check-input" type="checkbox" name="urgent" id="urgent">
+            <label class="form-check-label small" for="urgent">This is urgent (safety, no water/electricity, health)</label></div></div>
+          <div class="col-12"><button class="btn btn-navy"><i class="fa fa-paper-plane me-1"></i>Submit complaint</button></div>
+        </form>
+      </div>
+    </div>
+  </div>
+  <div class="col-lg-7">
+    <div class="card-x">
+      <div class="hd"><i class="fa fa-list-check text-ink-3"></i><h2>My complaints</h2><span class="b b-mute ms-auto">{{ rows|length }}</span></div>
+      <div class="bd flush">
+        {% if rows %}
+        {% for c in rows %}{% set st = COMPLAINT_STATUS[c.status] %}
+        <a class="feed-item align-items-start py-3 text-reset text-decoration-none" href="{{ url_for('complaints.detail', cid=c.id) }}">
+          <span class="cat-ic"><i class="fa {{ categories[c.category].icon if c.category in categories else 'fa-circle-question' }}"></i></span>
+          <div class="flex-grow-1 min-w-0">
+            <div class="d-flex gap-2 align-items-center flex-wrap"><span class="fw-semibold">{{ c.subject }}</span>
+              <span class="b {{ st.badge }}"><i class="fa {{ st.icon }}"></i>{{ st.label }}</span>
+              {% if c.priority == 'urgent' %}<span class="b b-bad">Urgent</span>{% endif %}</div>
+            <div class="small text-ink-3">{{ c.ticket }} · {{ c.created_at|dt }}{% if c.location %} · {{ c.location }}{% endif %}</div>
+            {% if c.admin_note %}<div class="small text-ink-2 mt-1 text-truncate"><i class="fa fa-reply me-1 text-ink-3"></i>{{ c.admin_note }}</div>{% endif %}
+          </div>
+          <i class="fa fa-chevron-right text-ink-3 mt-2"></i>
+        </a>
+        {% endfor %}
+        {% else %}{{ empty('fa-face-smile', 'No complaints yet', 'Anything broken or bothering you? Tell the hall office here.') }}{% endif %}
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}

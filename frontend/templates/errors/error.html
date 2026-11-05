@@ -1,0 +1,13 @@
+{% extends "base.html" if current_user.is_authenticated else "errors/bare.html" %}
+{% block title %}{{ title }}{% endblock %}
+{% block page_title %}{{ title }}{% endblock %}
+{% block content %}
+<div class="card-x" style="max-width:520px;margin:40px auto">
+  <div class="bd text-center py-5">
+    <div class="display fw-bold" style="font-size:3.6rem;color:var(--navy-700)">{{ code }}</div>
+    <h2 class="h5 fw-bold">{{ title }}</h2>
+    <p class="text-ink-3">{{ msg }}</p>
+    <a href="{{ url_for('main.index') }}" class="btn btn-navy"><i class="fa fa-house me-1"></i> Go home</a>
+  </div>
+</div>
+{% endblock %}

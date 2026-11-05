@@ -1,0 +1,9 @@
+# Build context = only what docker/Dockerfile copies (database, photos and models are volumes)
+*
+!backend/CMakeLists.txt
+!backend/src/
+!backend/third_party/
+!backend/tests/cpp/
+!frontend/
+!docker/entrypoint.sh
+!docker/vendor/

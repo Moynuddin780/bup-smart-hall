@@ -1,0 +1,104 @@
+{% extends "base.html" %}
+{% from "_macros.html" import meal_tiles, food_routine_card with context %}
+{% block title %}Kitchen Board{% endblock %}
+{% block page_title %}Kitchen board{% endblock %}
+{% block page_sub %}{{ HALLS[hall].name }} · how many meals to cook, and how many have been served{% endblock %}
+{% block content %}
+{% if current_user.writable_halls|length > 1 %}
+<div class="seg mb-3">{% for h in current_user.writable_halls %}<a href="{{ url_for('kitchen.dashboard', hall=h) }}" class="{{ 'on' if h==hall }}">{{ HALLS[h].short }}</a>{% endfor %}</div>
+{% endif %}
+
+{% if current_meal %}
+<div class="tip mb-4 d-flex align-items-center gap-2 flex-wrap"><span class="live-pill b-{{ current_meal }}"><span class="pulse"></span>{{ MEALS[current_meal].label }} is being served</span>
+  <span>Served counts below refresh every 10 seconds.</span></div>
+{% elif next_meal[0] %}
+<div class="tip mb-4"><i class="fa fa-clock me-1"></i> Next: <b>{{ MEALS[next_meal[0]].label }}</b> at {{ next_meal[1].strftime('%I:%M %p') }} — starts in <b data-countdown="{{ next_meal[1].isoformat() }}"></b></div>
+{% endif %}
+
+<div class="card-x mb-4">
+  <div class="hd"><i class="fa fa-fire-burner text-ink-3"></i><h2>Today · {{ today.strftime('%A %d %b') }}</h2>
+    <span class="b {{ 'b-navy' if t.locked else 'b-warn' }}"><i class="fa {{ 'fa-lock' if t.locked else 'fa-lock-open' }}"></i>{{ 'Final count' if t.locked else 'Can still change until ' ~ t.cutoff.strftime('%I %p') }}</span></div>
+  {% set cook = current_user.role == 'cook' %}
+  <div class="bd" id="today-tiles">{{ meal_tiles(t, current_meal, todays_menu(hall) if cook else None, not cook) }}</div>
+</div>
+
+<div class="card-x mb-4" style="border-color:#c7d2fe">
+  <div class="hd"><i class="fa fa-cart-shopping text-ink-3"></i><h2>Tomorrow · {{ tomorrow.strftime('%A %d %b') }}</h2>
+    {% if tm.locked %}<span class="b b-navy"><i class="fa fa-lock"></i>Final</span>
+    {% else %}<span class="b b-warn"><i class="fa fa-hourglass-half"></i>Provisional · final at {{ tm.cutoff.strftime('%I:%M %p, %a') }}</span>
+      <span class="small text-ink-3">(<span data-countdown="{{ tm.cutoff.isoformat() }}"></span> left)</span>{% endif %}</div>
+  <div class="bd">
+    <div class="meal-tiles">
+      {% for m in tm.meals %}
+      <div class="meal-tile {{ m.key }}"><div class="t"><span>{{ m.emoji }}</span>{{ m.label }}</div>
+        <div class="big" style="color:var(--{{ m.key }})">{{ m.planned }}</div><div class="row-s"><span>students expected</span><span>of {{ tm.students }}</span></div></div>
+      {% endfor %}
+    </div>
+  </div>
+</div>
+
+<div class="row g-4">
+  <div class="col-xl-7">
+    <div class="card-x h-100">
+      <div class="hd"><i class="fa fa-chart-column text-ink-3"></i><h2>Last 7 days · planned vs served</h2></div>
+      <div class="bd"><canvas id="wk" height="150"></canvas></div>
+    </div>
+  </div>
+  <div class="col-xl-5">
+    <div class="card-x h-100">
+      <div class="hd"><i class="fa fa-clipboard-list text-ink-3"></i><h2>Post the menu</h2></div>
+      <div class="bd">
+        <form method="POST" action="{{ url_for('kitchen.post_menu') }}">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          {% if current_user.role != 'cook' %}<input type="hidden" name="hall" value="{{ hall }}">{% endif %}
+          <div class="seg mb-3" id="mdays">
+            {% for d in menu_dates %}<a href="#" data-d="{{ d.isoformat() }}" class="{{ 'on' if loop.index == 2 }}">{{ 'Today' if loop.first else 'Tomorrow' if loop.index==2 else d.strftime('%a %d') }}</a>{% endfor %}
+          </div>
+          <input type="hidden" name="date" id="mdate" value="{{ menu_dates[1].isoformat() }}">
+          {% for k, m in MEALS.items() %}
+          <div class="mb-2"><label class="form-label">{{ m.emoji }} {{ m.label }}</label>
+            <input name="{{ k }}" id="menu-{{ k }}" class="form-control" maxlength="500" placeholder="e.g. Khichuri, egg curry, salad"></div>
+          {% endfor %}
+          <button class="btn btn-navy w-100 mt-2"><i class="fa fa-paper-plane me-1"></i>Publish to students</button>
+        </form>
+      </div>
+    </div>
+  </div>
+</div>
+{{ food_routine_card([hall]) }}
+{% endblock %}
+{% block extra_js %}
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.0/chart.umd.min.js"></script>
+<script>
+const MENUS = {{ menus_json|tojson }};
+const wk = {{ week_json|tojson }};
+new Chart(document.getElementById('wk'), {
+  type: 'bar',
+  data: { labels: wk.labels, datasets: [
+    { label: 'Planned', data: wk.planned, backgroundColor: '#c7d2fe', borderRadius: 5 },
+    { label: 'Served', data: wk.served, backgroundColor: '#16a34a', borderRadius: 5 } ] },
+  options: { plugins: { legend: { position: 'bottom', labels: { boxWidth: 10 } } }, scales: { y: { beginAtZero: true, ticks: { precision: 0 } }, x: { grid: { display: false } } } }
+});
+function fillMenu(d) {
+  document.getElementById('mdate').value = d;
+  for (const k of {{ MEALS.keys()|list|tojson }}) document.getElementById('menu-' + k).value = (MENUS[d] || {})[k] || '';
+}
+document.querySelectorAll('#mdays a').forEach(a => a.addEventListener('click', e => {
+  e.preventDefault(); document.querySelectorAll('#mdays a').forEach(x => x.classList.toggle('on', x === a)); fillMenu(a.dataset.d);
+}));
+fillMenu(document.getElementById('mdate').value);
+{% if current_meal %}
+setInterval(async () => {
+  const r = await api('{{ url_for("meals.api_summary", hall=hall) }}');
+  if (!r.ok) return;
+  document.querySelectorAll('#today-tiles .meal-tile').forEach(t => {
+    const k = [...t.classList].find(c => r.meals[c]); if (!k) return;
+    const m = r.meals[k];
+    t.querySelector('.big').textContent = m.planned;
+    t.querySelector('.row-s span:last-child').innerHTML = `<b class="text-success">${m.served}</b> served` + (m.extra ? ` · <b class="text-danger">+${m.extra}</b> extra` : '');
+    t.querySelector('.bar span').style.width = Math.min(m.pct, 100) + '%';
+  });
+}, 10000);
+{% endif %}
+</script>
+{% endblock %}

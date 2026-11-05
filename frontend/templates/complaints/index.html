@@ -1,0 +1,67 @@
+{% extends "base.html" %}
+{% from "_macros.html" import hall_badge, empty, hall_select with context %}
+{% block title %}Complaints{% endblock %}
+{% block page_title %}Student complaints{% endblock %}
+{% block page_sub %}{{ rows|length }} shown · changing a status notifies the student{% endblock %}
+{% block content %}
+{% set open_n = (counts.get('pending', 0) + counts.get('in_progress', 0)) %}
+<div class="row g-3 mb-4">
+  {% for k, v in COMPLAINT_STATUS.items() %}
+  <div class="col-6 col-xl-3"><a class="stat text-decoration-none" href="{{ url_for('complaints.index', status=k, hall=hall_filter or None) }}">
+    <div class="ic {{ v.badge }}"><i class="fa {{ v.icon }}"></i></div>
+    <div><div class="lbl">{{ v.label }}</div><div class="val text-reset">{{ counts.get(k, 0) }}</div></div></a></div>
+  {% endfor %}
+</div>
+
+<div class="card-x mb-3"><div class="bd">
+  <form class="filters" method="GET">
+    <div style="flex:1;min-width:200px"><label class="form-label">Search</label>
+      <input name="q" value="{{ f.q }}" class="form-control" placeholder="Subject, student, ID, room…"></div>
+    <div><label class="form-label">Status</label><select name="status" class="form-select">
+      <option value="open" {{ 'selected' if f.status=='open' }}>Open ({{ open_n }})</option>
+      {% for k, v in COMPLAINT_STATUS.items() %}<option value="{{ k }}" {{ 'selected' if f.status==k }}>{{ v.label }}</option>{% endfor %}
+      <option value="all" {{ 'selected' if f.status=='all' }}>All</option></select></div>
+    <div><label class="form-label">Category</label><select name="category" class="form-select"><option value="">All</option>
+      {% for k, v in categories.items() %}<option value="{{ k }}" {{ 'selected' if f.category==k }}>{{ v.label }}</option>{% endfor %}</select></div>
+    {{ hall_select('hall', hall_filter) }}
+    <div style="min-width:auto"><button class="btn btn-navy"><i class="fa fa-filter me-1"></i>Filter</button></div>
+    <div style="min-width:auto" class="ms-auto"><a class="btn btn-soft" href="{{ url_for('complaints.export', **request.args) }}"><i class="fa fa-file-excel me-1"></i>Export to Excel (CSV)</a></div>
+  </form>
+</div></div>
+
+<div class="card-x"><div class="bd flush">
+  {% if rows %}
+  <div class="tbl-wrap"><table class="tbl sheet">
+    <thead><tr><th>Ticket</th><th>Status</th><th>Complaint</th><th>Student</th>{% if not hall_filter and current_user.readable_halls|length > 1 %}<th>Hall</th>{% endif %}
+      <th>Priority</th><th>Submitted</th><th>Location</th><th>Last update</th></tr></thead>
+    <tbody>
+    {% for c in rows %}{% set sp = c.student.student if c.student else None %}{% set overdue = c.status == 'pending' and c.created_at < overdue_before %}
+    <tr class="{{ 'row-overdue' if overdue }}">
+      <td class="text-nowrap"><a href="{{ url_for('complaints.detail', cid=c.id) }}" class="fw-semibold">{{ c.ticket }}</a></td>
+      <td class="text-nowrap">
+        {% if current_user.can_write_hall(c.hall) %}
+        <form method="POST" action="{{ url_for('complaints.update', cid=c.id) }}">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="next" value="{{ request.full_path }}">
+          <input type="hidden" name="priority" value="{{ c.priority }}">
+          <select name="status" class="form-select form-select-sm status-sel s-{{ c.status }}" onchange="this.form.submit()" aria-label="Status of {{ c.ticket }}">
+            {% for k, v in COMPLAINT_STATUS.items() %}<option value="{{ k }}" {{ 'selected' if c.status==k }}>{{ v.label }}</option>{% endfor %}
+          </select></form>
+        {% else %}{% set st = COMPLAINT_STATUS[c.status] %}<span class="b {{ st.badge }}"><i class="fa {{ st.icon }}"></i>{{ st.label }}</span>{% endif %}
+      </td>
+      <td style="min-width:240px;max-width:360px"><a href="{{ url_for('complaints.detail', cid=c.id) }}" class="text-reset text-decoration-none fw-semibold">{{ c.subject }}</a>
+        {% if c.photo %} <i class="fa fa-image text-ink-3" title="Has a photo"></i>{% endif %}
+        <div class="small text-ink-3 text-truncate"><i class="fa {{ categories[c.category].icon if c.category in categories else 'fa-circle-question' }} me-1"></i>{{ categories[c.category].label if c.category in categories else c.category }} · {{ c.description }}</div></td>
+      <td>{% if c.student %}<div class="person"><img class="av av-sm" loading="lazy" src="{{ url_for('main.user_photo', user_id=c.user_id) }}" alt="">
+        <div class="min-w-0"><div class="nm text-truncate" style="max-width:170px">{{ c.student.full_name }}</div><div class="meta">{{ sp.student_id if sp }}{% if sp and sp.room_no %} · R{{ sp.room_no }}{% endif %}</div></div></div>{% endif %}</td>
+      {% if not hall_filter and current_user.readable_halls|length > 1 %}<td>{{ hall_badge(c.hall) }}</td>{% endif %}
+      <td><span class="b {{ COMPLAINT_PRIORITY[c.priority].badge }}">{{ COMPLAINT_PRIORITY[c.priority].label }}</span></td>
+      <td class="text-nowrap small">{{ c.created_at.strftime('%d %b %Y') }}<div class="text-ink-3">{{ c.created_at|ago }}{% if overdue %} · <b class="text-danger">overdue</b>{% endif %}</div></td>
+      <td class="small">{{ c.location or '—' }}</td>
+      <td class="small text-ink-3 text-nowrap">{{ c.updated_at|ago }}{% if c.handler %}<div>{{ c.handler.full_name }}</div>{% endif %}</td>
+    </tr>
+    {% endfor %}
+    </tbody>
+  </table></div>
+  {% else %}{{ empty('fa-circle-check', 'No complaints here', 'Nothing matches these filters.') }}{% endif %}
+</div></div>
+{% endblock %}

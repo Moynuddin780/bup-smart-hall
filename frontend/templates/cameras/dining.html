@@ -1,0 +1,110 @@
+{% extends "base.html" %}
+{% from "_macros.html" import meal_tiles with context %}
+{% block title %}Dining Cameras{% endblock %}
+{% block page_title %}{{ HALLS[hall].name }} · Dining cameras{% endblock %}
+{% block page_sub %}Recognised faces are recorded per meal: who came to eat, and who came without a meal{% endblock %}
+{% block content %}
+{% if not engine.available %}
+<div class="alert alert-warning" style="border-radius:12px"><i class="fa fa-triangle-exclamation"></i> Face engine not available{% if engine.error %} ({{ engine.error }}){% endif %} — cameras will stream but nobody can be recognised.</div>
+{% endif %}
+
+<div class="card-x mb-4"><div class="hd"><i class="fa fa-utensils text-ink-3"></i><h2>Today</h2>
+  {% if window %}<span class="live-pill b-{{ window }}"><span class="pulse"></span>{{ MEALS[window].label }} window — recording</span>
+  {% else %}<span class="b b-mute"><i class="fa fa-moon"></i>Outside meal hours — faces are shown but not recorded</span>{% endif %}
+  <div class="actions"><a class="btn btn-sm btn-soft" href="{{ url_for('meals.report', hall=hall if current_user.role=='superadmin' else None, meal=window) }}"><i class="fa fa-clipboard-list me-1"></i>Full report</a></div></div>
+  <div class="bd">{{ meal_tiles(summary, current_meal) }}</div></div>
+
+<div class="row g-4 mb-4" id="today" style="display:none">
+  <div class="col-lg-6">
+    <div class="card-x h-100"><div class="hd"><i class="fa fa-circle-check text-success"></i><h2>Came to eat <span class="text-ink-3 fw-normal" id="t-came-n"></span></h2></div>
+      <div class="bd flush" style="max-height:300px;overflow:auto" id="t-came"></div></div>
+  </div>
+  <div class="col-lg-6">
+    <div class="card-x h-100" style="border-color:#fecaca"><div class="hd"><i class="fa fa-user-xmark text-danger"></i><h2>Came WITHOUT meal <span class="text-ink-3 fw-normal" id="t-no-n"></span></h2></div>
+      <div class="bd flush" style="max-height:300px;overflow:auto" id="t-no"></div></div>
+  </div>
+</div>
+
+<div class="row g-4">
+{% for c in cams %}
+  <div class="col-xl-6">
+    <div class="card-x" id="card-{{ c.slot }}">
+      <div class="hd"><i class="fa fa-video text-ink-3"></i><h2>{{ c.label }}</h2>
+        <span class="b b-gold" id="auto-{{ c.slot }}" style="{{ '' if c.enabled else 'display:none' }}"><i class="fa fa-infinity"></i>Always on</span>
+        <div class="actions"><span class="cam-status"><span class="sdot" id="dot-{{ c.slot }}"></span><span id="st-{{ c.slot }}">Stopped</span></span></div></div>
+      <div class="bd">
+        <div class="cam mb-2"><img id="feed-{{ c.slot }}" alt="" style="display:none">
+          <div class="ov" id="ov-{{ c.slot }}"><i class="fa fa-video fa-2x"></i><span>Not started</span>
+            <small class="mono" style="font-size:.68rem">{{ mask(c.url)[:70] }}</small></div></div>
+        <div class="d-flex flex-wrap gap-2 small text-ink-3 mb-2" id="meta-{{ c.slot }}"></div>
+        <div class="err-banner mb-2" id="err-{{ c.slot }}"></div>
+        <div class="d-flex gap-2 mb-2">
+          <button class="btn btn-success flex-fill" id="start-{{ c.slot }}" onclick="startCam('{{ c.slot }}')"><i class="fa fa-play me-1"></i>Start</button>
+          <button class="btn btn-danger flex-fill" id="stop-{{ c.slot }}" onclick="stopCam('{{ c.slot }}')" disabled><i class="fa fa-stop me-1"></i>Stop</button>
+        </div>
+        <div class="det-list" id="det-{{ c.slot }}" style="max-height:220px"></div>
+      </div>
+    </div>
+  </div>
+{% endfor %}
+</div>
+<div class="small text-ink-3 mt-3"><i class="fa fa-circle-info"></i> Set camera URLs and <b>Always on</b> in <a href="{{ url_for('cameras.config') if current_user.role != 'cook' else '#' }}">Camera Config</a> — Always-on cameras start by themselves when the server starts and reconnect after network problems. A student is recorded once per meal; the meal counter is not affected.</div>
+{% endblock %}
+{% block extra_js %}
+<script>
+const BASE = '/cameras/dining/{{ hall }}';
+const SLOTS = {{ cams|map(attribute='slot')|list|tojson }};
+const polls = {}; const $ = id => document.getElementById(id);
+const STATE_TXT = { live: 'LIVE', connecting: 'Connecting…', loading: 'Loading faces…', reconnecting: 'Reconnecting…', error: 'Error', stopped: 'Stopped' };
+const DOT = { live: 'live', connecting: 'connecting', loading: 'connecting', reconnecting: 'connecting', error: 'error', stopped: '' };
+const KIND = { ok: 'b-ok', bad: 'b-bad', warn: 'b-warn', muted: 'b-mute' };
+
+function setState(s, st) { $('dot-' + s).className = 'sdot ' + (DOT[st] || ''); $('st-' + s).textContent = STATE_TXT[st] || st; }
+function feed(s, on) { const f = $('feed-' + s); if (on) { if (!f.getAttribute('src')) f.src = `${BASE}/${s}/feed?t=${Date.now()}`; f.style.display = 'block'; $('ov-' + s).classList.add('hidden'); } else { f.removeAttribute('src'); f.style.display = 'none'; $('ov-' + s).classList.remove('hidden'); } }
+function err(s, m, warn) { const e = $('err-' + s); e.textContent = m || ''; e.style.display = m ? 'block' : 'none'; e.style.background = warn ? '#fffbeb' : ''; e.style.color = warn ? '#92400e' : ''; e.style.borderColor = warn ? '#fde68a' : ''; }
+function buttons(s, running) { $('start-' + s).disabled = running; $('stop-' + s).disabled = !running; }
+
+async function startCam(s) {
+  buttons(s, true); setState(s, 'connecting'); err(s, '');
+  const r = await api(`${BASE}/${s}/start`, { method: 'POST' });
+  if (r._status >= 400) { err(s, r.msg || 'Could not start'); setState(s, 'error'); buttons(s, false); return; }
+  feed(s, true); watch(s);
+}
+async function stopCam(s) {
+  const auto = $('auto-' + s).style.display !== 'none';
+  if (auto && !confirm('This camera is set to “Always on”. Stopping it also turns that off. Continue?')) return;
+  clearInterval(polls[s]); const r = await api(`${BASE}/${s}/stop`, { method: 'POST' });
+  feed(s, false); setState(s, 'stopped'); buttons(s, false); $('auto-' + s).style.display = 'none';
+  toast(`Camera stopped · ${r.recognised || 0} visit(s) recorded this session.`, 'info');
+}
+function watch(s) { clearInterval(polls[s]); polls[s] = setInterval(() => poll(s), 2000); poll(s); }
+async function poll(s) {
+  const d = await api(`${BASE}/${s}/status`);
+  $('auto-' + s).style.display = d.always_on ? '' : 'none';
+  setState(s, d.state);
+  if (d.state === 'stopped') { clearInterval(polls[s]); feed(s, false); buttons(s, false); return; }
+  if (d.state === 'error') { err(s, d.error); buttons(s, false); clearInterval(polls[s]); if (!d.always_on) feed(s, false); else setTimeout(() => watch(s), 10000); return; }
+  buttons(s, true); feed(s, true);
+  err(s, d.state === 'reconnecting' ? d.error : d.warning, d.state !== 'reconnecting' && !!d.warning);
+  $('meta-' + s).innerHTML = [d.source && `📡 ${esc(d.source)}`, d.info && esc(d.info), `${d.gallery} faces loaded`,
+    d.state === 'live' && `${d.fps} fps`, `${d.saved} recorded`].filter(Boolean).map(x => `<span>${x}</span>`).join('<span>·</span>');
+  $('det-' + s).innerHTML = (d.detections || []).map(x =>
+    `<div class="det"><span class="meal-id">${esc(x.meal_id)}</span><div class="flex-grow-1 min-w-0"><div class="fw-semibold text-truncate">${esc(x.name)}</div><div class="small text-ink-3">${x.time} · ${Math.round(x.confidence * 100)}% match</div></div><span class="b ${KIND[x.kind] || 'b-mute'}">${esc(x.result)}</span></div>`).join('');
+}
+SLOTS.forEach(async s => { const d = await api(`${BASE}/${s}/status`); if (d.running || d.state === 'error' || d.always_on) watch(s); });
+
+function personRow(x) {
+  return `<div class="feed-item"><img class="av" src="${x.photo}" alt="" loading="lazy"><div class="min-w-0 flex-grow-1"><div class="fw-semibold text-truncate">${esc(x.name)}</div>
+    <div class="small text-ink-3">${esc(x.meal_id)} · Room ${esc(x.room)} · seen ${x.time}</div></div>${x.served ? '<span class="b b-ok">served</span>' : ''}</div>`;
+}
+async function today() {
+  const t = await api(`${BASE}/today`);
+  if (!t.meal) { $('today').style.display = 'none'; return; }
+  $('today').style.display = '';
+  $('t-came-n').textContent = `(${t.came.length} of ${t.planned})`; $('t-no-n').textContent = `(${t.no_meal.length})`;
+  $('t-came').innerHTML = t.came.length ? t.came.map(personRow).join('') : '<div class="empty"><i class="fa fa-video"></i><small>Nobody recognised yet this meal.</small></div>';
+  $('t-no').innerHTML = t.no_meal.length ? t.no_meal.map(personRow).join('') : '<div class="empty"><i class="fa fa-shield-halved"></i><small>No one came without a meal. 👍</small></div>';
+}
+today(); setInterval(today, 5000);
+</script>
+{% endblock %}

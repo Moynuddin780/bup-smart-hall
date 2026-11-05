@@ -1,0 +1,119 @@
+{% extends "base.html" %}
+{% block title %}{{ 'Edit ' ~ s.name if s else 'Add Student' }}{% endblock %}
+{% block page_title %}{{ 'Edit student' if s else 'Add new student' }}{% endblock %}
+{% block page_sub %}{{ s.student_id ~ ' · ' ~ s.hall|hall_name if s else 'Creates the student login, meal ID and face-photo folder' }}{% endblock %}
+{% block content %}
+<form method="POST" enctype="multipart/form-data">
+<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+<div class="row g-4">
+  <div class="col-xl-8">
+    <div class="card-x mb-4">
+      <div class="hd"><i class="fa fa-id-card text-ink-3"></i><h2>Identity & hall</h2></div>
+      <div class="bd row g-3">
+        <div class="col-md-6"><label class="form-label">Student ID <span class="text-danger">*</span></label>
+          <input name="student_id" class="form-control" value="{{ s.student_id if s else form.get('student_id','') }}" {{ 'readonly' if s }} required placeholder="e.g. 2154901129"></div>
+        <div class="col-md-6"><label class="form-label">Full name <span class="text-danger">*</span></label>
+          <input name="full_name" class="form-control" value="{{ s.user.full_name if s else form.get('full_name','') }}" required placeholder="As on ID card"></div>
+        <div class="col-md-4"><label class="form-label">Hall <span class="text-danger">*</span></label>
+          {% if s %}<input class="form-control" value="{{ s.hall|hall_name }}" readonly>
+          {% elif current_user.role == 'superadmin' %}
+          <select name="hall" class="form-select" id="hallSel" required>
+            {% for hid in current_user.writable_halls %}<option value="{{ hid }}" {{ 'selected' if form.get('hall')==hid }}>{{ HALLS[hid].name }}</option>{% endfor %}
+          </select>
+          {% else %}<input class="form-control" value="{{ current_user.hall|hall_name }}" readonly>{% endif %}</div>
+        <div class="col-md-4"><label class="form-label">Room no.</label>
+          <input name="room_no" class="form-control" value="{{ s.room_no if s and s.room_no else form.get('room_no','') }}" placeholder="e.g. 207"></div>
+        <div class="col-md-4"><label class="form-label">Meal ID</label>
+          <input name="meal_id" id="mealId" class="form-control mono text-uppercase" value="{{ s.meal_id if s else form.get('meal_id','') }}"
+                 placeholder="{{ (suggested or {}).values()|first if suggested else 'auto' }}">
+          <div class="form-text">{{ 'Typed at the meal counter.' if s else 'Leave blank to auto-assign the next number.' }}</div></div>
+      </div>
+    </div>
+
+    <div class="card-x mb-4">
+      <div class="hd"><i class="fa fa-graduation-cap text-ink-3"></i><h2>Academic</h2></div>
+      <div class="bd row g-3">
+        <div class="col-md-6"><label class="form-label">Faculty</label>
+          <select name="faculty" class="form-select"><option value="">— Select —</option>
+            {% set cur = s.faculty if s else form.get('faculty') %}
+            {% for f in faculties %}<option {{ 'selected' if cur==f }}>{{ f }}</option>{% endfor %}
+            {% if cur and cur not in faculties %}<option selected>{{ cur }}</option>{% endif %}
+          </select></div>
+        <div class="col-md-4"><label class="form-label">Department</label>
+          <input name="department" class="form-control" value="{{ s.department if s and s.department else form.get('department','') }}" placeholder="e.g. ICT"></div>
+        <div class="col-md-2"><label class="form-label">Batch</label>
+          <input name="batch" class="form-control" value="{{ s.batch if s and s.batch else form.get('batch','') }}" placeholder="2021"></div>
+      </div>
+    </div>
+
+    <div class="card-x">
+      <div class="hd"><i class="fa fa-address-book text-ink-3"></i><h2>Contact & guardian</h2></div>
+      <div class="bd row g-3">
+        <div class="col-md-6"><label class="form-label">Phone</label>
+          <input name="phone" class="form-control" value="{{ s.user.phone if s and s.user.phone else form.get('phone','') }}" placeholder="01XXXXXXXXX"></div>
+        <div class="col-md-6"><label class="form-label">Email</label>
+          <input type="email" name="email" class="form-control" value="{{ s.user.email if s and s.user.email else form.get('email','') }}"></div>
+        <div class="col-md-5"><label class="form-label">Guardian name</label>
+          <input name="guardian_name" class="form-control" value="{{ s.guardian_name if s and s.guardian_name else form.get('guardian_name','') }}"></div>
+        <div class="col-md-4"><label class="form-label">Guardian phone</label>
+          <input name="guardian_phone" class="form-control" value="{{ s.guardian_phone if s and s.guardian_phone else form.get('guardian_phone','') }}"></div>
+        <div class="col-md-3"><label class="form-label">Blood group</label>
+          <select name="blood_group" class="form-select"><option value="">—</option>
+            {% set bg = s.blood_group if s else form.get('blood_group') %}
+            {% for b in blood_groups %}<option {{ 'selected' if bg==b }}>{{ b }}</option>{% endfor %}</select></div>
+        <div class="col-12"><label class="form-label">Home address</label>
+          <input name="home_address" class="form-control" value="{{ s.home_address if s and s.home_address else form.get('home_address','') }}"></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="col-xl-4">
+    {% if s %}
+    <div class="card-x mb-4">
+      <div class="hd"><i class="fa fa-toggle-on text-ink-3"></i><h2>Status</h2></div>
+      <div class="bd">
+        <div class="form-check form-switch mb-2"><input class="form-check-input" type="checkbox" name="active" id="act" {{ 'checked' if s.user.is_active }}>
+          <label class="form-check-label fw-semibold" for="act">Active resident</label>
+          <div class="form-text">Inactive students cannot sign in, are not recognised at the gate and are not counted for meals.</div></div>
+        <div class="form-check form-switch"><input class="form-check-input" type="checkbox" name="meal_enabled" id="me" {{ 'checked' if s.meal_enabled }}>
+          <label class="form-check-label fw-semibold" for="me">Dining enabled</label>
+          <div class="form-text">Turn off to suspend all meals (e.g. unpaid dues or long leave).</div></div>
+      </div>
+    </div>
+    {% else %}
+    <div class="card-x mb-4">
+      <div class="hd"><i class="fa fa-lock text-ink-3"></i><h2>Login</h2></div>
+      <div class="bd">
+        <label class="form-label">Initial password</label>
+        <input type="text" name="password" class="form-control" placeholder="Defaults to the Student ID" minlength="6">
+        <div class="form-text">Username is the Student ID. The student must change the password at first sign-in.</div>
+      </div>
+    </div>
+    <div class="card-x mb-4">
+      <div class="hd"><i class="fa fa-camera text-ink-3"></i><h2>Face photos <small class="text-ink-3 fw-normal">(optional now)</small></h2></div>
+      <div class="bd">
+        <div class="drop" data-input="#photos" data-list="#photoList"><i class="fa fa-cloud-arrow-up fa-2x text-ink-3 mb-2"></i>
+          <div class="fw-semibold">Drop 5–10 clear face photos</div><small class="text-ink-3">Used for gate &amp; dining recognition</small></div>
+        <input type="file" id="photos" name="photos" accept="image/*" multiple hidden>
+        <div id="photoList" class="mt-2"></div>
+      </div>
+    </div>
+    {% endif %}
+    <div class="d-grid gap-2">
+      <button class="btn btn-navy py-2"><i class="fa fa-save me-1"></i>{{ 'Save changes' if s else 'Create student' }}</button>
+      <a href="{{ url_for('students.detail', pid=s.id) if s else url_for('students.index') }}" class="btn btn-soft">Cancel</a>
+    </div>
+  </div>
+</div>
+</form>
+{% endblock %}
+{% block extra_js %}
+{% if suggested and not s %}
+<script>
+const SUG = {{ suggested|tojson }};
+const hs = document.getElementById('hallSel'), mi = document.getElementById('mealId');
+function sync() { if (hs) mi.placeholder = SUG[hs.value] || 'auto'; }
+hs && hs.addEventListener('change', sync); sync();
+</script>
+{% endif %}
+{% endblock %}

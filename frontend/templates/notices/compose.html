@@ -1,0 +1,36 @@
+{% extends "base.html" %}
+{% from "_macros.html" import empty with context %}
+{% block title %}Send Notice{% endblock %}
+{% block page_title %}Send a notice{% endblock %}
+{% block page_sub %}Appears in each recipient's Notices inbox with a bell badge{% endblock %}
+{% block content %}
+<div class="row g-4">
+  <div class="col-lg-6">
+    <div class="card-x"><div class="bd">
+      <form method="POST" class="row g-3">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        {% if current_user.role == 'superadmin' %}
+        <div class="col-12"><label class="form-label">Halls</label><div class="d-flex gap-3">
+          {% for h, info in HALLS.items() %}<div class="form-check"><input class="form-check-input" type="checkbox" name="halls" value="{{ h }}" id="h-{{ h }}" checked><label class="form-check-label" for="h-{{ h }}">{{ info.name }}</label></div>{% endfor %}
+        </div></div>
+        {% endif %}
+        <div class="col-md-7"><label class="form-label">Send to</label><select name="target" class="form-select">
+          {% for k, v in targets.items() %}<option value="{{ k }}">{{ v }}</option>{% endfor %}</select></div>
+        <div class="col-md-5"><label class="form-label">Type</label><select name="type" class="form-select">
+          <option value="info">Information</option><option value="warning">Important</option><option value="alert">Urgent</option></select></div>
+        <div class="col-12"><label class="form-label">Title</label><input name="title" class="form-control" maxlength="200" required placeholder="e.g. Special dinner on Friday"></div>
+        <div class="col-12"><label class="form-label">Message</label><textarea name="message" class="form-control" rows="6" required></textarea></div>
+        <div class="col-12"><button class="btn btn-navy"><i class="fa fa-paper-plane me-1"></i>Send</button></div>
+      </form>
+    </div></div>
+  </div>
+  <div class="col-lg-6">
+    <div class="card-x"><div class="hd"><h2>Recently sent</h2></div><div class="bd flush">
+      {% if sent %}{% for title, message, type, at, n in sent %}
+      <div class="feed-item align-items-start"><div class="flex-grow-1 min-w-0"><div class="fw-semibold">{{ title }}</div>
+        <div class="small text-ink-2 text-truncate">{{ message }}</div><div class="small text-ink-3">{{ at|dt }} · {{ n }} recipient(s)</div></div></div>
+      {% endfor %}{% else %}{{ empty('fa-paper-plane', 'Nothing sent yet') }}{% endif %}
+    </div></div>
+  </div>
+</div>
+{% endblock %}

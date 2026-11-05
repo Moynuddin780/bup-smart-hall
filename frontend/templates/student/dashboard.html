@@ -1,0 +1,168 @@
+{% extends "base.html" %}
+{% block title %}Meal Planner{% endblock %}
+{% block page_title %}Hi, {{ current_user.full_name.split()[0] }} 👋{% endblock %}
+{% block page_sub %}{{ p.hall|hall_name }} · Room {{ p.room_no or '—' }} · Meal ID {{ p.meal_id }}{% endblock %}
+{% from "_macros.html" import menu_line, food_routine_card with context %}
+{% block content %}
+{% set today = days[0] %}
+{% set tmenu = todays_menu(p.hall) %}
+{% if not p.meal_enabled %}
+<div class="alert alert-danger" style="border-radius:12px"><i class="fa fa-ban me-1"></i> Dining is currently <b>suspended</b> for your account — you are not counted for meals. Please contact the hall office.</div>
+{% endif %}
+
+<div class="row g-4 mb-4">
+  <div class="col-lg-7">
+    <div class="deadline-card h-100">
+      <div class="small text-uppercase fw-bold" style="letter-spacing:.1em;opacity:.7">Next deadline</div>
+      <div class="d-flex align-items-end gap-3 flex-wrap mt-1" style="position:relative;z-index:1">
+        <div class="cd" data-countdown="{{ next_cutoff.isoformat() }}" data-reload>--:--:--</div>
+        <div class="pb-2" style="opacity:.85">left to change meals for<br><b>{{ next_cutoff_date.strftime('%A, %d %B') }}</b></div>
+      </div>
+      <div class="mt-3 small" style="opacity:.8;position:relative;z-index:1">
+        <i class="fa fa-circle-info me-1"></i>A day's breakfast, lunch &amp; dinner lock at <b>{{ '%02d'|format(cutoff_hour) }}:00 AM</b> that night. After that the kitchen count is final.
+      </div>
+    </div>
+  </div>
+  <div class="col-lg-5">
+    <div class="row g-3 h-100">
+      <div class="col-6"><div class="stat"><div class="ic" style="background:#e6eaf6;color:#1a2b5f"><i class="fa fa-id-card"></i></div>
+        <div><div class="lbl">Meal ID</div><div class="val" style="color:#1a2b5f">{{ p.meal_id }}</div><div class="sub">show at the counter</div></div></div></div>
+      <div class="col-6"><div class="stat"><div class="ic" style="background:#dcfce7;color:#15803d"><i class="fa fa-bowl-food"></i></div>
+        <div><div class="lbl">This month</div><div class="val" style="color:#15803d">{{ month_taken }}</div><div class="sub">taken · {{ month_on }} ON</div></div></div></div>
+      <div class="col-12"><a class="stat text-decoration-none" href="{{ url_for('student.profile', _anchor='bill') }}"><div class="ic" style="background:#fef3c7;color:#b45309"><i class="fa fa-receipt"></i></div>
+        <div class="flex-grow-1"><div class="lbl">Meal bill so far · {{ now.strftime('%B') }}</div><div class="val" style="color:#b45309">{{ bill.total|tk }}</div>
+          <div class="sub">{{ bill.meals }} meal(s){% if bill.meals %} · avg {{ (bill.meal_amount / bill.meals)|tk }}{% endif %} · {% if bill.due > 0 %}<b class="text-danger">due {{ bill.due|tk }}</b>{% else %}paid up{% endif %}</div></div>
+        <i class="fa fa-chevron-right text-ink-3"></i></a></div>
+    </div>
+  </div>
+</div>
+
+<div class="card-x mb-4">
+  <div class="hd"><i class="fa fa-sun text-ink-3"></i><h2>Today · {{ today.date.strftime('%a %d %b') }}</h2></div>
+  <div class="bd">
+    <div class="meal-tiles">
+    {% for s in schedule %}
+      {% set on = today.prefs[s.key] and p.meal_enabled %}{% set rec = today.records[s.key] %}
+      <div class="meal-tile {{ s.key }} {{ 'now' if current_meal == s.key }}">
+        <div class="t"><span>{{ s.emoji }}</span>{{ s.label }}<span class="ms-auto text-ink-3 fw-normal" style="text-transform:none;letter-spacing:0">{{ s.range }}</span></div>
+        <div class="mt-2">
+          {% set vis = today.visits[s.key] %}
+          {% if rec %}<span class="b {{ 'b-bad' if not rec.entitled else 'b-ok' }}"><i class="fa fa-check"></i>{{ MEAL_STATUS[rec.status].label }} · {{ rec.served_at.strftime('%I:%M %p') }}</span>
+          {% elif vis and not vis.entitled %}<span class="b b-bad"><i class="fa fa-video"></i>Came without meal · {{ vis.seen_at.strftime('%I:%M %p') }}</span>
+          {% elif vis %}<span class="b b-ok"><i class="fa fa-video"></i>Came to dining · {{ vis.seen_at.strftime('%I:%M %p') }}</span>
+          {% elif not on %}<span class="b b-mute"><i class="fa fa-power-off"></i>Meal OFF</span>
+          {% elif current_meal == s.key %}<span class="b b-gold"><i class="fa fa-utensils"></i>Serving now — go eat!</span>
+          {% else %}<span class="b b-navy"><i class="fa fa-circle-check"></i>Meal ON</span>{% endif %}
+        </div>
+        {{ menu_line(tmenu.by_key[s.key].text, tmenu.by_key[s.key].posted) }}
+      </div>
+    {% endfor %}
+    </div>
+  </div>
+</div>
+
+<div class="row g-4">
+  <div class="col-xl-8">
+    <div class="card-x">
+      <div class="hd"><i class="fa fa-calendar-check text-ink-3"></i><h2>Plan your meals</h2>
+        <div class="actions small text-ink-3"><span><span class="b b-ok">ON</span> counted</span><span><span class="b b-mute">OFF</span> not counted</span></div></div>
+      <div class="bd">
+        <div class="planner" id="planner">
+        {% for d in days %}
+          {% if not loop.first or not d.locked %}
+          <div class="day-row">
+            <div class="day"><b>{{ 'Today' if loop.first else ('Tomorrow' if loop.index == 2 else d.date.strftime('%A')) }}</b>
+              <small>{{ d.date.strftime('%d %b') }} · {% if d.locked %}<i class="fa fa-lock"></i> locked{% else %}until {{ d.cutoff.strftime('%a %I %p') }}{% endif %}</small></div>
+            {% for s in schedule %}
+            {% set on = d.prefs[s.key] %}
+            <div class="slot {{ 'on' if on }} {{ 'locked' if d.locked or not p.meal_enabled }}" data-date="{{ d.date.isoformat() }}" data-meal="{{ s.key }}" role="switch" aria-checked="{{ 'true' if on else 'false' }}" tabindex="0"
+                 title="{{ s.label }} {{ d.date.strftime('%d %b') }}">
+              {% if d.locked %}<i class="fa fa-lock lock"></i>{% endif %}
+              <span class="em">{{ s.emoji }}</span>
+              <span class="lb min-w-0">{{ s.label }}<span class="state d-block {{ 'text-success' if on else 'text-ink-3' }}">{{ 'ON' if on else 'OFF' }}</span>
+                {% if d.menus[s.key] %}<span class="menu bn" title="{{ d.menus[s.key] }}">{{ d.menus[s.key] }}</span>{% endif %}</span>
+              <span class="sw"></span>
+            </div>
+            {% endfor %}
+          </div>
+          {% endif %}
+        {% endfor %}
+        </div>
+        <div class="small text-ink-3 mt-3"><i class="fa fa-wand-magic-sparkles me-1"></i>Changes save instantly. Meals are ON by default — switch OFF the ones you'll skip so food isn't wasted.</div>
+      </div>
+    </div>
+  </div>
+
+  <div class="col-xl-4">
+    <div class="card-x mb-4">
+      <div class="hd"><i class="fa fa-suitcase-rolling text-ink-3"></i><h2>Going home? Bulk change</h2></div>
+      <div class="bd">
+        <form method="POST" action="{{ url_for('student.meal_range') }}" class="row g-2">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <div class="col-6"><label class="form-label">From</label><input type="date" name="start" class="form-control" value="{{ next_cutoff_date.isoformat() }}" min="{{ next_cutoff_date.isoformat() }}" required></div>
+          <div class="col-6"><label class="form-label">To</label><input type="date" name="end" class="form-control" value="{{ next_cutoff_date.isoformat() }}" min="{{ next_cutoff_date.isoformat() }}" required></div>
+          <div class="col-12 d-flex flex-wrap gap-3 my-1">
+            {% for s in schedule %}<div class="form-check"><input class="form-check-input" type="checkbox" name="{{ s.key }}" id="r-{{ s.key }}" checked><label class="form-check-label small" for="r-{{ s.key }}">{{ s.emoji }} {{ s.label }}</label></div>{% endfor %}
+          </div>
+          <div class="col-6"><button name="value" value="off" class="btn btn-soft w-100"><i class="fa fa-power-off me-1"></i>Turn OFF</button></div>
+          <div class="col-6"><button name="value" value="on" class="btn btn-navy w-100"><i class="fa fa-check me-1"></i>Turn ON</button></div>
+          <div class="col-12 small text-ink-3">Up to 30 days ahead. Locked days are skipped.</div>
+        </form>
+      </div>
+    </div>
+    <div class="card-x mb-4">
+      <div class="hd"><i class="fa fa-bullhorn text-ink-3"></i><h2>Notice board</h2><div class="actions"><a href="{{ url_for('board.index') }}" class="btn btn-sm btn-soft">All</a></div></div>
+      <div class="bd flush">
+        {% for e in events %}
+        <a class="feed-item text-reset text-decoration-none" href="{{ url_for('board.index', _anchor='n' ~ e.id) }}">
+          <span class="date-chip"><b>{{ e.event_at.strftime('%d') }}</b><small>{{ e.event_at.strftime('%b') }}</small></span>
+          <div class="min-w-0"><div class="fw-semibold text-truncate">{{ e.title }}</div><div class="small text-ink-3">{{ e.event_at.strftime('%a') }}{% if e.event_at.strftime('%H:%M') != '00:00' %} · {{ e.event_at.strftime('%I:%M %p') }}{% endif %}{% if e.venue %} · {{ e.venue }}{% endif %}</div></div>
+        </a>
+        {% endfor %}
+        {% for n in notices if n not in events %}
+        <a class="feed-item text-reset text-decoration-none" href="{{ url_for('board.index', _anchor='n' ~ n.id) }}">
+          <i class="fa {{ 'fa-thumbtack text-warning' if n.pinned else ('fa-triangle-exclamation text-danger' if n.category=='urgent' else 'fa-bullhorn text-ink-3') }}"></i>
+          <div class="min-w-0"><div class="fw-semibold text-truncate">{{ n.title }}</div><div class="small text-ink-3">{{ n.created_at|ago }}</div></div>
+        </a>
+        {% endfor %}
+        {% if not events and not notices %}<div class="p-3 small text-ink-3">No notices right now.</div>{% endif %}
+      </div>
+    </div>
+    <div class="card-x">
+      <div class="hd"><i class="fa fa-clock text-ink-3"></i><h2>Dining hours</h2></div>
+      <div class="bd flush">
+        {% for s in schedule %}
+        <div class="feed-item"><span style="font-size:1.3rem">{{ s.emoji }}</span><b>{{ s.label }}</b><span class="ms-auto b b-{{ s.key }}">{{ s.range }}</span></div>
+        {% endfor %}
+      </div>
+    </div>
+  </div>
+</div>
+{{ food_routine_card([p.hall]) }}
+{% endblock %}
+
+{% block extra_js %}
+<script>
+const planner = document.getElementById('planner');
+async function toggle(slot) {
+  if (slot.classList.contains('locked')) { toast('This day is locked — the deadline has passed.', 'warning', 2500); return; }
+  if (slot.classList.contains('saving')) return;
+  const on = !slot.classList.contains('on');
+  slot.classList.add('saving');
+  const r = await api('{{ url_for("student.toggle_meal") }}', { method: 'POST', body: { date: slot.dataset.date, meal: slot.dataset.meal, value: on } });
+  slot.classList.remove('saving');
+  if (r.ok) {
+    slot.classList.toggle('on', r.value);
+    slot.setAttribute('aria-checked', r.value);
+    const st = slot.querySelector('.state'); st.textContent = r.value ? 'ON' : 'OFF';
+    st.className = 'state d-block ' + (r.value ? 'text-success' : 'text-ink-3');
+    toast(`${slot.title} → ${r.value ? 'ON' : 'OFF'}`, r.value ? 'success' : 'info', 1800);
+  } else {
+    toast(r.msg || 'Could not save', 'danger');
+    if (r._status === 409) setTimeout(() => location.reload(), 1500);
+  }
+}
+planner.addEventListener('click', e => { const s = e.target.closest('.slot'); if (s) toggle(s); });
+planner.addEventListener('keydown', e => { const s = e.target.closest('.slot'); if (s && (e.key === ' ' || e.key === 'Enter')) { e.preventDefault(); toggle(s); } });
+</script>
+{% endblock %}

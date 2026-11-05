@@ -1,0 +1,172 @@
+{% extends "base.html" %}
+{% from "_macros.html" import hall_badge, direction, empty with context %}
+{% block title %}{{ p.name }}{% endblock %}
+{% block page_title %}{{ p.name }}{% endblock %}
+{% block page_sub %}{{ p.student_id }} · {{ p.hall|hall_name }} · Room {{ p.room_no or '—' }}{% endblock %}
+{% block content %}
+<div class="profile-hero mb-4">
+  <img class="av av-xl" src="{{ url_for('main.user_photo', user_id=p.user_id) }}" alt="">
+  <div class="flex-grow-1" style="min-width:220px">
+    <div class="display fw-bold" style="font-size:1.6rem">{{ p.name }}</div>
+    <div style="opacity:.75">{{ p.department or '—' }} · Batch {{ p.batch or '—' }} · {{ (p.faculty or '')|replace('Faculty of ','') }}</div>
+    <div class="d-flex flex-wrap gap-2 mt-2">
+      <span class="b" style="background:#fff;color:var(--navy-700)"><i class="fa fa-utensils"></i>Meal ID {{ p.meal_id }}</span>
+      <span class="b" style="background:rgba(255,255,255,.15);color:#fff">{{ 'Active' if p.active else 'Inactive' }}</span>
+      {% if not p.meal_enabled %}<span class="b b-bad">Dining suspended</span>{% endif %}
+      {% if away %}<span class="b b-warn"><i class="fa fa-person-walking-arrow-right"></i>Outside for {{ away }}</span>{% endif %}
+    </div>
+  </div>
+  {% if can_write %}
+  <div class="d-flex flex-wrap gap-2">
+    <a href="{{ url_for('students.edit', pid=p.id) }}" class="btn btn-gold"><i class="fa fa-pen me-1"></i>Edit</a>
+    <a href="{{ url_for('students.photos', pid=p.id) }}" class="btn btn-light"><i class="fa fa-camera me-1"></i>Face photos ({{ photos|length }})</a>
+    <a href="{{ url_for('students.cards', id=p.id) }}" class="btn btn-light" target="_blank"><i class="fa fa-id-badge me-1"></i>Meal card</a>
+  </div>
+  {% endif %}
+</div>
+
+<div class="row g-4">
+  <div class="col-xl-4">
+    <div class="card-x mb-4">
+      <div class="hd"><h2>Details</h2></div>
+      <div class="bd">
+        <dl class="kv">
+          <dt>Student ID</dt><dd class="mono">{{ p.student_id }}</dd>
+          <dt>Login</dt><dd class="mono">{{ p.user.username }}</dd>
+          <dt>Hall</dt><dd>{{ hall_badge(p.hall) }}</dd>
+          <dt>Room</dt><dd>{{ p.room_no or '—' }}</dd>
+          <dt>Phone</dt><dd>{{ p.user.phone or '—' }}</dd>
+          <dt>Email</dt><dd class="text-break">{{ p.user.email or '—' }}</dd>
+          <dt>Blood group</dt><dd>{{ p.blood_group or '—' }}</dd>
+          <dt>Guardian</dt><dd>{{ p.guardian_name or '—' }}{% if p.guardian_phone %}<br><small class="text-ink-3">{{ p.guardian_phone }}</small>{% endif %}</dd>
+          <dt>Address</dt><dd>{{ p.home_address or '—' }}</dd>
+          <dt>Meals this month</dt><dd>{{ month_records }} taken</dd>
+          <dt>Last sign-in</dt><dd>{{ p.user.last_login|dt }}</dd>
+          <dt>Added</dt><dd>{{ p.created_at|dt('%d %b %Y') }}{% if p.created_by %} by {{ p.created_by }}{% endif %}</dd>
+        </dl>
+      </div>
+    </div>
+    {% if can_write %}
+    <div class="card-x">
+      <div class="hd"><h2>Account actions</h2></div>
+      <div class="bd d-grid gap-2">
+        <form method="POST" action="{{ url_for('students.reset_password', pid=p.id) }}" data-confirm="Reset password to the Student ID?">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <button class="btn btn-soft w-100 text-start"><i class="fa fa-key me-2"></i>Reset password</button></form>
+        <form method="POST" action="{{ url_for('students.delete', pid=p.id) }}" data-confirm="Permanently delete {{ p.name }} with all gate logs, meal records and photos?">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <button class="btn btn-soft w-100 text-start text-danger"><i class="fa fa-trash me-2"></i>Delete student</button></form>
+      </div>
+    </div>
+    {% endif %}
+  </div>
+
+  <div class="col-xl-8">
+    <div class="card-x mb-4">
+      <div class="hd"><i class="fa fa-calendar-check text-ink-3"></i><h2>Meal plan</h2>
+        {% if can_write %}<span class="b b-gold"><i class="fa fa-user-shield"></i>Admin override — not bound by the deadline</span>{% endif %}</div>
+      <div class="bd">
+        <div class="planner" id="planner">
+        {% for d in dates %}
+          <div class="day-row">
+            <div class="day"><b>{{ 'Today' if loop.first else ('Tomorrow' if loop.index == 2 else d.strftime('%A')) }}</b><small>{{ d.strftime('%d %b') }}</small></div>
+            {% for k, m in MEALS.items() %}
+            {% set on = prefs[d][k] %}
+            <div class="slot {{ 'on' if on }} {{ 'locked' if not can_write }}" data-date="{{ d.isoformat() }}" data-meal="{{ k }}">
+              <span class="em">{{ m.emoji }}</span><span class="lb">{{ m.label }}<span class="state d-block {{ 'text-success' if on else 'text-ink-3' }}">{{ 'ON' if on else 'OFF' }}</span></span><span class="sw"></span>
+            </div>
+            {% endfor %}
+          </div>
+        {% endfor %}
+        </div>
+      </div>
+    </div>
+
+    <div class="mb-4">
+      {% with bill_url=url_for('students.detail', pid=p.id), pay_form=can_write %}{% include "student/_bill.html" %}{% endwith %}
+    </div>
+
+    {% if complaints %}
+    <div class="card-x mb-4">
+      <div class="hd"><i class="fa fa-comment-dots text-ink-3"></i><h2>Complaints</h2><span class="b b-mute">{{ complaints|length }}</span></div>
+      <div class="bd flush">
+        {% for c in complaints %}{% set st = COMPLAINT_STATUS[c.status] %}
+        <a class="feed-item text-reset text-decoration-none" href="{{ url_for('complaints.detail', cid=c.id) }}">
+          <span class="b {{ st.badge }}"><i class="fa {{ st.icon }}"></i>{{ st.label }}</span>
+          <div class="min-w-0"><div class="fw-semibold text-truncate">{{ c.subject }}</div><div class="small text-ink-3">{{ c.ticket }} · {{ c.created_at|dt }}</div></div>
+        </a>
+        {% endfor %}
+      </div>
+    </div>
+    {% endif %}
+
+    <div class="card-x mb-4">
+      <div class="hd"><i class="fa fa-bowl-food text-ink-3"></i><h2>Meal records</h2></div>
+      <div class="bd flush">
+        {% if records %}
+        <div class="tbl-wrap"><table class="tbl">
+          <thead><tr><th>Date</th><th>Meal</th><th>Result</th><th>Time</th><th>By</th></tr></thead>
+          <tbody>{% for r in records %}
+          <tr><td>{{ r.date.strftime('%a %d %b') }}</td><td><span class="b b-{{ r.meal_type }}">{{ MEALS[r.meal_type].emoji }} {{ MEALS[r.meal_type].label }}</span></td>
+            <td><span class="b b-{{ {'success':'ok','warning':'warn','danger':'bad'}[MEAL_STATUS[r.status].badge] }}">{{ MEAL_STATUS[r.status].label }}</span></td>
+            <td>{{ r.served_at.strftime('%I:%M %p') }}</td>
+            <td class="small">{{ r.server.full_name if r.server else r.method|title }}{% if r.method=='camera' %} <i class="fa fa-video text-ink-3"></i>{% endif %}</td></tr>
+          {% endfor %}</tbody></table></div>
+        {% else %}{{ empty('fa-bowl-food', 'No meals recorded yet') }}{% endif %}
+      </div>
+    </div>
+
+    {% if visits %}
+    <div class="card-x mb-4">
+      <div class="hd"><i class="fa fa-video text-ink-3"></i><h2>Dining camera visits</h2>
+        {% set nm = visits|rejectattr('entitled')|list|length %}{% if nm %}<span class="b b-bad">{{ nm }} without meal</span>{% endif %}</div>
+      <div class="bd flush"><div class="tbl-wrap" style="max-height:320px"><table class="tbl">
+        <thead><tr><th>Date</th><th>Meal</th><th>Seen</th><th>Meal plan</th><th>Camera</th></tr></thead>
+        <tbody>{% for v in visits %}
+          <tr><td>{{ v.date.strftime('%a %d %b') }}</td><td><span class="b b-{{ v.meal_type }}">{{ MEALS[v.meal_type].emoji }} {{ MEALS[v.meal_type].label }}</span></td>
+            <td>{{ v.seen_at.strftime('%I:%M %p') }}</td>
+            <td>{% if v.entitled %}<span class="b b-ok">Meal ON</span>{% else %}<span class="b b-bad">Came without meal</span>{% endif %}</td>
+            <td class="small text-ink-3">{{ v.camera or '' }}{% if v.confidence %} · {{ (v.confidence*100)|int }}%{% endif %}</td></tr>
+        {% endfor %}</tbody></table></div></div>
+    </div>
+    {% endif %}
+
+    <div class="card-x">
+      <div class="hd"><i class="fa fa-door-open text-ink-3"></i><h2>Gate history</h2>
+        <span class="b b-in">{{ logs|selectattr('direction','eq','in')|list|length }} entries</span>
+        <span class="b b-out">{{ logs|selectattr('direction','eq','out')|list|length }} exits</span></div>
+      <div class="bd flush">
+        {% if logs %}
+        <div class="tbl-wrap" style="max-height:420px"><table class="tbl">
+          <thead><tr><th>Action</th><th>Date</th><th>Time</th><th>Method</th>{% if can_write %}<th></th>{% endif %}</tr></thead>
+          <tbody>{% for l in logs %}
+          <tr><td>{{ direction(l) }}</td><td>{{ l.timestamp.strftime('%a %d %b %Y') }}</td><td class="fw-semibold">{{ l.timestamp.strftime('%I:%M:%S %p') }}</td>
+            <td>{% if l.method=='manual' %}<span class="b b-warn">Manual</span>{% else %}<span class="b b-ok">Face {{ ((l.confidence or 0)*100)|int }}%</span>{% endif %}</td>
+            {% if can_write %}<td class="text-end"><form method="POST" action="{{ url_for('gate.delete_log', log_id=l.id) }}" data-confirm="Delete this log?">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="btn btn-sm btn-soft"><i class="fa fa-trash"></i></button></form></td>{% endif %}</tr>
+          {% endfor %}</tbody></table></div>
+        {% else %}{{ empty('fa-calendar-xmark', 'No gate movements recorded') }}{% endif %}
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}
+{% block extra_js %}
+{% if can_write %}
+<script>
+document.getElementById('planner').addEventListener('click', async e => {
+  const slot = e.target.closest('.slot'); if (!slot || slot.classList.contains('saving')) return;
+  const on = !slot.classList.contains('on');
+  slot.classList.add('saving');
+  const r = await api('{{ url_for("api.override_meal", pid=p.id) }}', { method: 'POST', body: { date: slot.dataset.date, meal: slot.dataset.meal, value: on } });
+  slot.classList.remove('saving');
+  if (r.ok) {
+    slot.classList.toggle('on', on);
+    const st = slot.querySelector('.state'); st.textContent = on ? 'ON' : 'OFF';
+    st.className = 'state d-block ' + (on ? 'text-success' : 'text-ink-3');
+    toast(`${slot.dataset.meal} ${slot.dataset.date} → ${on ? 'ON' : 'OFF'}`, 'success', 2000);
+  } else toast(r.msg || 'Could not save', 'danger');
+});
+</script>
+{% endif %}
+{% endblock %}

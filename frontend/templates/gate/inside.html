@@ -1,0 +1,30 @@
+{% extends "base.html" %}
+{% from "_macros.html" import hall_badge, empty, hall_select with context %}
+{% block title %}Who's Inside{% endblock %}
+{% block page_title %}Who's inside{% endblock %}
+{% block page_sub %}Students whose latest gate movement is an entry · as of {{ now.strftime('%I:%M %p') }}{% endblock %}
+{% block content %}
+{% if current_user.readable_halls|length > 1 %}
+<div class="card-x mb-3"><div class="bd"><form class="filters">{{ hall_select('hall', hall_filter) }}<div style="min-width:auto"><button class="btn btn-navy">Filter</button></div></form></div></div>
+{% endif %}
+<div class="card-x">
+  <div class="hd"><span class="b b-in" style="font-size:.85rem">{{ rows|length }}</span><h2>inside right now</h2></div>
+  <div class="bd flush">
+  {% if rows %}
+  <div class="tbl-wrap"><table class="tbl">
+    <thead><tr><th>Student</th><th>Hall</th><th>Room</th><th>Department</th><th>Entered</th><th></th></tr></thead>
+    <tbody>{% for l in rows %}{% set p = l.student.student %}
+    <tr>
+      <td><div class="person"><img class="av" loading="lazy" src="{{ url_for('main.user_photo', user_id=l.user_id) }}" alt="">
+        <div><div class="nm">{{ l.student.full_name }}</div><div class="meta">{{ l.student.username }}{% if p %} · {{ p.meal_id }}{% endif %}</div></div></div></td>
+      <td>{{ hall_badge(l.hall) }}</td>
+      <td><span class="b b-mute">{{ p.room_no if p and p.room_no else '—' }}</span></td>
+      <td class="small">{{ p.department if p else '' }}</td>
+      <td><span class="b b-in"><i class="fa fa-arrow-right-to-bracket"></i>{{ l.timestamp.strftime('%d %b, %I:%M %p') }}</span></td>
+      <td class="text-end">{% if p %}<a href="{{ url_for('students.detail', pid=p.id) }}" class="btn btn-sm btn-soft">History</a>{% endif %}</td>
+    </tr>{% endfor %}</tbody>
+  </table></div>
+  {% else %}{{ empty('fa-moon', 'Nobody is tracked as inside', 'Entries appear here once the gate camera or a manual log records them.') }}{% endif %}
+  </div>
+</div>
+{% endblock %}

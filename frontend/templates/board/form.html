@@ -1,0 +1,59 @@
+{% extends "base.html" %}
+{% block title %}{{ 'Edit notice' if a and a.id else 'Post a notice' }}{% endblock %}
+{% block page_title %}{{ 'Edit notice' if a and a.id else 'Post a notice' }}{% endblock %}
+{% block page_sub %}Shown on the notice board of the chosen hall — students and staff can read it{% endblock %}
+{% block content %}
+{% set halls = current_user.readable_halls %}
+{% set cur_hall = form.get('hall') if form.get('hall') else (a.hall if a and a.id and a.hall else ('all' if a and a.id else (halls[0] if halls|length == 1 else 'all'))) %}
+<div class="row g-4">
+  <div class="col-lg-8">
+    <div class="card-x"><div class="bd">
+      <form method="POST" enctype="multipart/form-data" class="row g-3">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <div class="col-md-6"><label class="form-label">Hall</label>
+          <select name="hall" class="form-select">
+            {% if halls|length == HALLS|length %}<option value="all" {{ 'selected' if cur_hall=='all' }}>All halls</option>{% endif %}
+            {% for h in halls %}<option value="{{ h }}" {{ 'selected' if cur_hall==h }}>{{ HALLS[h].name }}</option>{% endfor %}
+          </select></div>
+        <div class="col-md-6"><label class="form-label">Type</label>
+          <select name="category" class="form-select">
+            {% set cur_cat = form.get('category') or (a.category if a and a.id else 'general') %}
+            {% for k, c in categories.items() %}<option value="{{ k }}" {{ 'selected' if cur_cat==k }}>{{ c.label }}</option>{% endfor %}
+          </select></div>
+        <div class="col-12"><label class="form-label">Title</label>
+          <input name="title" class="form-control" maxlength="200" required value="{{ form.get('title') or (a.title if a and a.id else '') }}" placeholder="e.g. Cultural night on 16 December"></div>
+        <div class="col-12"><label class="form-label">Details</label>
+          <textarea name="body" class="form-control" rows="8" required>{{ form.get('body') or (a.body if a and a.id else '') }}</textarea></div>
+        <div class="col-12"><div class="small fw-semibold text-ink-2"><i class="fa fa-calendar-day me-1"></i>Program / event <span class="text-ink-3 fw-normal">— optional, shows in "Upcoming programs"</span></div></div>
+        <div class="col-md-4"><label class="form-label">Date</label>
+          <input type="date" name="event_date" class="form-control" value="{{ form.get('event_date') or (a.event_at.strftime('%Y-%m-%d') if a and a.event_at else '') }}"></div>
+        <div class="col-md-3"><label class="form-label">Time</label>
+          <input type="time" name="event_time" class="form-control" value="{{ form.get('event_time') or (a.event_at.strftime('%H:%M') if a and a.event_at and a.event_at.strftime('%H:%M') != '00:00' else '') }}"></div>
+        <div class="col-md-5"><label class="form-label">Venue</label>
+          <input name="venue" class="form-control" maxlength="120" value="{{ form.get('venue') or (a.venue if a and a.venue else '') }}" placeholder="e.g. Hall auditorium"></div>
+        <div class="col-md-6"><label class="form-label">Attachment <span class="text-ink-3 fw-normal">(PDF or image, optional)</span></label>
+          <input type="file" name="attachment" accept=".pdf,image/*" class="form-control">
+          {% if a and a.attachment %}<div class="form-check mt-2"><input class="form-check-input" type="checkbox" name="remove_attachment" id="rm"><label class="form-check-label small" for="rm">Remove current file ({{ a.attachment_name }})</label></div>{% endif %}</div>
+        <div class="col-md-6"><label class="form-label">Show until <span class="text-ink-3 fw-normal">(optional)</span></label>
+          <input type="date" name="expires_on" class="form-control" value="{{ form.get('expires_on') or (a.expires_on.isoformat() if a and a.expires_on else '') }}">
+          <div class="small text-ink-3 mt-1">Hidden from students after this day.</div></div>
+        <div class="col-12 d-flex flex-wrap gap-4">
+          <div class="form-check"><input class="form-check-input" type="checkbox" name="pinned" id="pin" {{ 'checked' if form.get('pinned') or (a and a.pinned) }}><label class="form-check-label" for="pin"><i class="fa fa-thumbtack me-1 text-ink-3"></i>Pin to top</label></div>
+          {% if not (a and a.id) %}<div class="form-check"><input class="form-check-input" type="checkbox" name="notify" id="nt" {{ 'checked' if not form or form.get('notify') }}><label class="form-check-label" for="nt"><i class="fa fa-bell me-1 text-ink-3"></i>Also send to everyone's inbox (bell)</label></div>{% endif %}
+        </div>
+        <div class="col-12 d-flex gap-2">
+          <button class="btn btn-navy"><i class="fa fa-paper-plane me-1"></i>{{ 'Save changes' if a and a.id else 'Publish' }}</button>
+          <a href="{{ url_for('board.index') }}" class="btn btn-soft">Cancel</a>
+        </div>
+      </form>
+    </div></div>
+  </div>
+  <div class="col-lg-4">
+    <div class="tip"><b>Tips</b><ul class="mb-0 mt-1 ps-3">
+      <li>Use <b>Program / event</b> with a date for functions, sports, iftar, exams — it appears in "Upcoming programs" on every student's dashboard.</li>
+      <li><b>Urgent</b> notices are shown in red and arrive as urgent in the inbox.</li>
+      <li>Scan an official signed notice and attach it as PDF or photo.</li>
+    </ul></div>
+  </div>
+</div>
+{% endblock %}

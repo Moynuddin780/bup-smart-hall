@@ -1,0 +1,191 @@
+{% extends "base.html" %}
+{% block title %}Camera Config{% endblock %}
+{% block page_title %}Camera configuration{% endblock %}
+{% block page_sub %}Paste the RTSP URL, pick the stream and resolution, press Test, tick “Always on” — recognition then runs by itself{% endblock %}
+{% block content %}
+<div class="d-flex flex-wrap gap-2 mb-3">
+  <span class="b {{ 'b-ok' if engine.available else 'b-bad' }}"><i class="fa fa-{{ 'microchip' if engine.npu else 'face-smile' }}"></i>Face engine {{ 'ready' if engine.available else 'missing' }} · {{ engine.gpu }}</span>
+  <span class="b {{ 'b-ok' if ffmpeg else 'b-warn' }}"><i class="fa fa-film"></i>GStreamer {{ 'ready' if ffmpeg else 'not found — sudo apt install gstreamer1.0-plugins-good gstreamer1.0-libav' }}</span>
+  {% if engine.error %}<span class="b b-bad">{{ engine.error }}</span>{% endif %}
+</div>
+
+{% for hall, cams in configs.items() %}
+<div class="hall-head {{ hall }}"><span class="chip"><i class="fa {{ HALLS[hall].icon }}"></i></span>{{ HALLS[hall].name }}</div>
+<div class="card-x mb-4"><div class="bd">
+  <div class="row g-4">
+  {% for c in cams %}
+    <div class="col-lg-6">
+      <div class="d-flex align-items-center gap-2 mb-1 flex-wrap">
+        <label class="form-label mb-0" for="cam-{{ hall }}-{{ c.slot }}"><i class="fa {{ 'fa-arrow-right-to-bracket text-success' if c.slot=='gate_in' else 'fa-arrow-right-from-bracket text-danger' if c.slot=='gate_out' else 'fa-utensils text-ink-3' }} me-1"></i>{{ c.label }}</label>
+        <span class="b b-mute" id="chip-{{ hall }}-{{ c.slot }}">stopped</span>
+        <div class="form-check form-switch ms-auto mb-0" title="Start automatically with the server and restart after failures">
+          <input class="form-check-input" type="checkbox" id="auto-{{ hall }}-{{ c.slot }}" data-auto-hall="{{ hall }}" data-auto-slot="{{ c.slot }}" {{ 'checked' if c.enabled }}>
+          <label class="form-check-label small fw-semibold" for="auto-{{ hall }}-{{ c.slot }}">Always on</label>
+        </div>
+      </div>
+      <div class="input-group">
+        <input type="text" class="form-control mono" data-hall="{{ hall }}" data-slot="{{ c.slot }}" id="cam-{{ hall }}-{{ c.slot }}"
+               placeholder="rtsp://user:pass@192.168.0.101:554/stream1" autocomplete="off" spellcheck="false">
+        <button class="btn btn-soft" type="button" onclick="testCam('{{ hall }}','{{ c.slot }}')"><i class="fa fa-plug"></i> Test</button>
+      </div>
+      <div class="d-flex flex-wrap gap-2 align-items-center mt-2">
+        <div class="seg" role="radiogroup" aria-label="Stream">
+          <label class="seg-opt" title="Full-quality stream of the camera"><input type="radio" name="st-{{ hall }}-{{ c.slot }}" value="main" {{ 'checked' if c.stream != 'sub' }}><span><i class="fa fa-expand me-1"></i>Main stream</span></label>
+          <label class="seg-opt" title="Lighter, lower-resolution stream of the same camera"><input type="radio" name="st-{{ hall }}-{{ c.slot }}" value="sub" {{ 'checked' if c.stream == 'sub' }}><span><i class="fa fa-compress me-1"></i>Sub stream</span></label>
+        </div>
+        <select class="form-select form-select-sm" style="flex:1 1 180px;min-width:0" id="res-{{ hall }}-{{ c.slot }}" aria-label="Inference resolution"
+                title="Frames from the chosen stream are scaled to this size before face recognition"></select>
+      </div>
+      <div class="mt-2" id="subrow-{{ hall }}-{{ c.slot }}" {{ 'hidden' if c.stream != 'sub' }}>
+        <input type="text" class="form-control form-control-sm mono" id="sub-{{ hall }}-{{ c.slot }}" aria-label="Sub-stream URL"
+               autocomplete="off" spellcheck="false">
+        <div class="small mt-1" id="subhint-{{ hall }}-{{ c.slot }}"></div>
+      </div>
+      <div class="small mt-1" id="ts-{{ hall }}-{{ c.slot }}"></div>
+    </div>
+  {% endfor %}
+  </div>
+</div></div>
+{% endfor %}
+<div class="d-flex gap-2 flex-wrap mb-4">
+  <button class="btn btn-navy px-4" onclick="saveAll()"><i class="fa fa-save me-1"></i>Save all</button>
+  <span class="small text-ink-3 align-self-center">Saving a changed URL, stream or resolution restarts that camera if it is running. “Always on” cameras start within ~10 seconds.</span>
+</div>
+
+<div class="card-x"><div class="hd"><i class="fa fa-circle-info text-ink-3"></i><h2>RTSP URL examples &amp; tips</h2></div>
+  <div class="bd flush"><div class="tbl-wrap"><table class="tbl small">
+    <tr><td class="fw-semibold">Dahua / Imou</td><td class="mono">rtsp://admin:password@192.168.0.101:554/cam/realmonitor?channel=1&amp;subtype=0</td></tr>
+    <tr><td class="fw-semibold">Hikvision</td><td class="mono">rtsp://admin:password@192.168.1.10:554/Streaming/Channels/101</td></tr>
+    <tr><td class="fw-semibold">Generic</td><td class="mono">rtsp://username:password@IP:554/stream1</td></tr>
+    <tr><td class="fw-semibold">Webcam</td><td><em>Leave blank → the server's local webcam (index 0)</em></td></tr>
+    <tr><td class="fw-semibold">Password has @ # : /</td><td>Write it URL-encoded, e.g. <span class="mono">p@ss#1</span> → <span class="mono">p%40ss%231</span></td></tr>
+    <tr><td class="fw-semibold">Main / Sub stream</td><td>Paste the main-stream URL; the sub-stream URL is worked out from it (<span class="mono">subtype=1</span> on Dahua, <span class="mono">…/102</span> on Hikvision, <span class="mono">video2</span>, <span class="mono">stream1</span>, <span class="mono">_sub</span> …). If your camera uses another path, type it in the Sub-stream URL box.</td></tr>
+    <tr><td class="fw-semibold">Resolution</td><td>Press Test to list the sizes of the chosen stream — the camera's own size first. Recognition runs at exactly the size you pick: larger finds faces further away, smaller is lighter on the CPU. “Auto” scales down to 1280 px (gate) / 1920 px (dining).</td></tr>
+    <tr><td class="fw-semibold">Many cameras / slow PC</td><td>Use the sub stream, or a smaller resolution of the main stream.</td></tr>
+    <tr><td class="fw-semibold">H.265 cameras</td><td>Supported (decoded over TCP). If you see decode errors, switch the camera to H.264.</td></tr>
+  </table></div></div></div>
+{% endblock %}
+{% block extra_js %}
+<script>
+const CHIP = { live: ['b-ok', 'running'], connecting: ['b-warn', 'connecting…'], loading: ['b-warn', 'loading faces…'],
+               reconnecting: ['b-warn', 'reconnecting…'], error: ['b-bad', 'error'], stopped: ['b-mute', 'stopped'] };
+const $id = id => document.getElementById(id);
+const CAMS = {};   // "hall-slot" → { autoWidth, subAuto, resolution, info: { main, sub } }  (info = size + resolutions, or null)
+const maskUrl = u => String(u || '').replace(/(:\/\/[^\/:@]+:)[^@\/]*@/, '$1•••@');
+const streamOf = (h, s) => document.querySelector(`input[name="st-${h}-${s}"]:checked`)?.value || 'main';
+const STREAM = { main: 'Main stream', sub: 'Sub stream' };
+
+// URLs are loaded via JSON so special characters (&, ?) are never HTML-mangled
+api('{{ url_for("cameras.config_api") }}').then(cfg => {
+  for (const [h, slots] of Object.entries(cfg)) for (const [s, c] of Object.entries(slots || {})) {
+    const el = $id(`cam-${h}-${s}`); if (!el) continue;
+    const cam = CAMS[`${h}-${s}`] = { autoWidth: c.auto_width, subAuto: c.sub_auto || '', resolution: c.resolution || '',
+                                      info: { main: c.main || null, sub: c.sub || null } };
+    el.value = c.url || '';
+    el.dataset.initial = el.value;
+    $id(`sub-${h}-${s}`).value = c.sub_url || '';
+    const radio = document.querySelector(`input[name="st-${h}-${s}"][value="${c.stream === 'sub' ? 'sub' : 'main'}"]`);
+    if (radio) radio.checked = true;
+    el.addEventListener('input', () => {          // paste a URL into an empty slot → Always on
+      const cb = $id(`auto-${h}-${s}`);
+      if (!el.dataset.initial && el.value.trim()) cb.checked = true;
+      if (!el.value.trim()) cb.checked = false;
+      lookup(h, s, true);
+    });
+    $id(`sub-${h}-${s}`).addEventListener('input', () => lookup(h, s, false));
+    document.querySelectorAll(`input[name="st-${h}-${s}"]`).forEach(r => r.addEventListener('change', () => {
+      cam.resolution = '';                        // a resolution belongs to its stream
+      render(h, s);
+      if (!cam.info[streamOf(h, s)] && el.value.trim()) testCam(h, s);   // list this stream's resolutions
+    }));
+    $id(`res-${h}-${s}`).addEventListener('change', e => { cam.resolution = e.target.value; });
+    render(h, s);
+  }
+});
+
+// stream row + the resolutions of the chosen stream
+function render(h, s, loading = false) {
+  const cam = CAMS[`${h}-${s}`]; if (!cam) return;
+  const st = streamOf(h, s), info = cam.info[st], sel = $id(`res-${h}-${s}`);
+  const sub = $id(`sub-${h}-${s}`), hint = $id(`subhint-${h}-${s}`);
+  $id(`subrow-${h}-${s}`).hidden = st !== 'sub';
+  sub.placeholder = cam.subAuto ? `Auto: ${maskUrl(cam.subAuto)}` : 'Sub-stream URL, e.g. rtsp://user:pass@IP:554/Streaming/Channels/102';
+  hint.innerHTML = sub.value.trim() ? '<span class="text-ink-3">Using the URL typed above. Clear it to use the automatic one.</span>'
+    : cam.subAuto ? '<span class="text-ink-3"><i class="fa fa-wand-magic-sparkles me-1"></i>Worked out from the main URL — type a URL here if your camera uses another path.</span>'
+    : $id(`cam-${h}-${s}`).value.trim() ? '<span class="text-danger"><i class="fa fa-triangle-exclamation me-1"></i>The sub-stream URL of this camera brand is not known — type it here.</span>' : '';
+  let html = `<option value="">Auto — scaled to ≤ ${cam.autoWidth} px wide</option>`;
+  if (loading) html += '<option value="" disabled>Reading the stream’s resolution…</option>';
+  else if (info) html += `<optgroup label="${STREAM[st]} · ${esc(info.codec || 'video')} ${esc(info.size.replace('x', '×'))}">` +
+    info.resolutions.map(r => `<option value="${esc(r.value)}">${esc(r.label)}</option>`).join('') + '</optgroup>';
+  else html += `<option value="" disabled>Press Test to list the ${STREAM[st].toLowerCase()} resolutions</option>`;
+  if (cam.resolution && !(info && info.resolutions.some(r => r.value === cam.resolution)))
+    html += `<option value="${esc(cam.resolution)}">${esc(cam.resolution.replace('x', '×'))} (saved)</option>`;
+  sel.innerHTML = html;
+  sel.value = cam.resolution;
+}
+
+// the URL was edited → work out its sub stream again and show what is known about both streams
+const lookups = {};
+function lookup(h, s, mainEdited) {
+  clearTimeout(lookups[`${h}-${s}`]);
+  lookups[`${h}-${s}`] = setTimeout(async () => {
+    const url = $id(`cam-${h}-${s}`).value.trim(), cam = CAMS[`${h}-${s}`];
+    const r = await api('{{ url_for("cameras.streams") }}', { method: 'POST', body: { url, sub_url: $id(`sub-${h}-${s}`).value.trim() } });
+    if (r._status !== 200 || !cam) return;
+    cam.subAuto = r.sub_auto || '';
+    cam.info = { main: r.main || null, sub: r.sub || null };
+    if (mainEdited && r.sub_auto && url === r.sub_auto && r.main_url !== url) {   // the sub-stream URL was pasted
+      document.querySelector(`input[name="st-${h}-${s}"][value="sub"]`).checked = true;
+      cam.resolution = '';
+    }
+    render(h, s);
+  }, 400);
+}
+
+function payload() {
+  const p = {};
+  document.querySelectorAll('input[data-hall]').forEach(el => {
+    const h = el.dataset.hall, s = el.dataset.slot;
+    (p[h] ||= {})[s] = { url: el.value.trim(), enabled: $id(`auto-${h}-${s}`).checked, stream: streamOf(h, s),
+                         sub_url: $id(`sub-${h}-${s}`).value.trim(), resolution: $id(`res-${h}-${s}`).value };
+  });
+  return p;
+}
+async function saveAll() {
+  const r = await api('{{ url_for("cameras.config_api") }}', { method: 'POST', body: payload() });
+  toast(r.status === 'ok' ? `Saved.${r.restarted ? ` ${r.restarted} camera(s) restarted with the new URL.` : ''}` : (r.msg || 'Save failed'),
+        r.status === 'ok' ? 'success' : 'danger');
+  setTimeout(refresh, 1500);
+}
+document.querySelectorAll('input[data-auto-hall]').forEach(cb => cb.addEventListener('change', () => {
+  saveAll();
+  if (cb.checked) toast('Always on: the camera will start within ~10 seconds and restart itself after failures.', 'info', 5000);
+}));
+// tests the chosen stream at the chosen resolution, and lists that stream's resolutions
+async function testCam(h, s) {
+  const url = $id(`cam-${h}-${s}`).value.trim(), out = $id(`ts-${h}-${s}`), cam = CAMS[`${h}-${s}`], st = streamOf(h, s);
+  if (!url) { out.innerHTML = '<span class="text-ink-3">Blank = local webcam of this server.</span>'; return; }
+  out.innerHTML = `<span class="text-ink-3"><i class="fa fa-spinner fa-spin"></i> Connecting to the ${STREAM[st].toLowerCase()}… (up to 30 s)</span>`;
+  if (cam && !cam.info[st]) render(h, s, true);
+  const r = await api('{{ url_for("cameras.test") }}', { method: 'POST', body: { url, stream: st, sub_url: $id(`sub-${h}-${s}`).value.trim(),
+                                                                                 resolution: $id(`res-${h}-${s}`).value, max_width: cam?.autoWidth } });
+  out.innerHTML = r.ok ? `<span class="text-success"><i class="fa fa-circle-check"></i> ${STREAM[st]}: ${esc(r.msg)}</span>`
+                       : `<span class="text-danger"><i class="fa fa-triangle-exclamation"></i> ${esc(r.msg || 'Failed')}</span>`;
+  if (cam && r.ok && r.resolutions) cam.info[st] = { size: r.size, codec: r.codec, resolutions: r.resolutions };
+  render(h, s);
+}
+async function refresh() {
+  const st = await api('{{ url_for("cameras.status_all") }}');
+  for (const [key, s] of Object.entries(st)) {
+    if (key.startsWith('_')) continue;
+    const [h, slot] = key.split(':'); const chip = document.getElementById(`chip-${h}-${slot}`); if (!chip) continue;
+    const [cls, txt] = CHIP[s.state] || ['b-mute', s.state];
+    chip.className = 'b ' + cls;
+    const size = (String(s.info || '').match(/(\d+×\d+)\s*$/) || [])[1];   // the size recognition runs at
+    chip.textContent = s.state === 'live' ? `${txt}${size ? ` · ${size}` : ''} · ${s.fps} fps · ${s.gallery} faces` : txt;
+    chip.title = s.error || s.warning || s.info || '';
+  }
+}
+refresh(); setInterval(refresh, 4000);
+</script>
+{% endblock %}

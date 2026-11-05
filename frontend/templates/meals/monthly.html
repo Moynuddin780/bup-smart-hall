@@ -1,0 +1,34 @@
+{% extends "base.html" %}
+{% from "_macros.html" import empty, hall_select with context %}
+{% block title %}Monthly Statement{% endblock %}
+{% block page_title %}Monthly meal statement{% endblock %}
+{% block page_sub %}{{ HALLS[hall].name }} · {{ st.first.strftime('%B %Y') }} · {{ st.days }} day(s) counted{% if st.upto < st.last %} (to {{ st.upto.strftime('%d %b') }}){% endif %}{% endblock %}
+{% block content %}
+<div class="card-x mb-4"><div class="bd">
+  <form class="filters">
+    {{ hall_select('hall', hall, None) }}
+    <div><label class="form-label">Month</label><input type="month" name="month" value="{{ month }}" class="form-control"></div>
+    <div style="min-width:auto"><button class="btn btn-navy">Show</button></div>
+    <div style="min-width:auto"><a class="btn btn-soft" href="{{ url_for('meals.monthly', hall=hall, month=month, export=1) }}"><i class="fa fa-file-csv me-1"></i>Export for billing</a></div>
+  </form>
+  <div class="small text-ink-3 mt-2"><i class="fa fa-circle-info"></i> <b>Meals ON</b> = meals the kitchen prepared for the student (billable). <b>Taken</b> = actually served at the counter / camera.</div>
+</div></div>
+<div class="card-x"><div class="bd flush">
+  {% if st.rows %}
+  <div class="tbl-wrap"><table class="tbl">
+    <thead><tr><th>Student</th><th>Meal ID</th><th>Room</th><th class="text-end">Meals ON</th><th class="text-end">OFF</th><th class="text-end">Taken</th><th class="text-end">Missed</th><th class="text-end" title="Recognised by a dining camera">📹 Seen</th><th class="text-end">Came w/o meal</th></tr></thead>
+    <tbody>{% for r in st.rows %}{% set p = r.profile %}
+      <tr><td><div class="person"><img class="av av-sm" loading="lazy" src="{{ url_for('main.user_photo', user_id=p.user_id) }}" alt=""><div><div class="nm">{{ p.name }}</div><div class="meta">{{ p.student_id }}{% if not p.active %} · inactive{% endif %}</div></div></div></td>
+        <td><span class="meal-id">{{ p.meal_id }}</span></td><td>{{ p.room_no or '—' }}</td>
+        <td class="text-end display fw-bold">{{ r.meals_on }}</td><td class="text-end text-ink-3">{{ r.meals_off }}</td>
+        <td class="text-end text-success fw-semibold">{{ r.taken }}</td><td class="text-end {{ 'text-warning fw-semibold' if r.missed }}">{{ r.missed }}</td>
+        <td class="text-end text-ink-3">{{ r.seen }}</td><td class="text-end {{ 'text-danger fw-bold' if r.no_meal }}">{{ r.no_meal }}</td></tr>
+    {% endfor %}</tbody>
+    <tfoot><tr class="fw-bold"><td colspan="3" class="p-3">Total</td>
+      <td class="text-end p-3">{{ st.rows|sum(attribute='meals_on') }}</td><td class="text-end p-3">{{ st.rows|sum(attribute='meals_off') }}</td>
+      <td class="text-end p-3">{{ st.rows|sum(attribute='taken') }}</td><td class="text-end p-3">{{ st.rows|sum(attribute='missed') }}</td>
+      <td class="text-end p-3">{{ st.rows|sum(attribute='seen') }}</td><td class="text-end p-3">{{ st.rows|sum(attribute='no_meal') }}</td></tr></tfoot>
+  </table></div>
+  {% else %}{{ empty('fa-file-invoice', 'No students in this hall') }}{% endif %}
+</div></div>
+{% endblock %}

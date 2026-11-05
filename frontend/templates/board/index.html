@@ -1,0 +1,74 @@
+{% extends "base.html" %}
+{% from "_macros.html" import hall_badge, empty with context %}
+{% block title %}Notice Board{% endblock %}
+{% block page_title %}Notice board{% endblock %}
+{% block page_sub %}Programs, events and announcements from the hall office{% endblock %}
+{% block content %}
+<div class="d-flex flex-wrap gap-2 align-items-center mb-3">
+  <div class="seg">
+    <a href="{{ url_for('board.index') }}" class="{{ 'on' if not cat }}">All</a>
+    {% for k, v in categories.items() %}<a href="{{ url_for('board.index', category=k) }}" class="{{ 'on' if cat==k }}"><i class="fa {{ v.icon }} me-1"></i>{{ v.label }}</a>{% endfor %}
+  </div>
+  {% if can_post %}<a href="{{ url_for('board.new') }}" class="btn btn-gold ms-auto"><i class="fa fa-plus me-1"></i>Post a notice</a>{% endif %}
+</div>
+
+<div class="row g-4">
+  <div class="col-xl-8">
+    {% for a in pg.items %}{% set c = categories.get(a.category, categories.general) %}
+    <article class="card-x notice mb-3 {{ 'pinned' if a.pinned }} {{ 'cat-urgent' if a.category=='urgent' }}" id="n{{ a.id }}" style="{{ 'opacity:.6' if a.expired }}">
+      <div class="bd">
+        <div class="d-flex flex-wrap gap-2 align-items-center mb-2">
+          {% if a.pinned %}<span class="b b-gold"><i class="fa fa-thumbtack"></i>Pinned</span>{% endif %}
+          <span class="b {{ c.badge }}"><i class="fa {{ c.icon }}"></i>{{ c.label }}</span>
+          {% if a.hall %}{{ hall_badge(a.hall) }}{% else %}<span class="b b-mute"><i class="fa fa-building-columns"></i>All halls</span>{% endif %}
+          {% if a.expired %}<span class="b b-mute">Expired {{ a.expires_on.strftime('%d %b') }}</span>{% endif %}
+          {% if can_manage(a) %}
+          <span class="ms-auto d-flex gap-1">
+            <a href="{{ url_for('board.edit', nid=a.id) }}" class="btn btn-sm btn-soft" title="Edit"><i class="fa fa-pen"></i></a>
+            <form method="POST" action="{{ url_for('board.delete', nid=a.id) }}" data-confirm="Delete this notice?"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+              <button class="btn btn-sm btn-soft" title="Delete"><i class="fa fa-trash"></i></button></form>
+          </span>
+          {% endif %}
+        </div>
+        <h3 class="notice-title">{{ a.title }}</h3>
+        {% if a.event_at %}
+        <div class="event-strip"><i class="fa fa-calendar-day"></i><b>{{ a.event_at.strftime('%A, %d %B %Y') }}</b>{% if a.event_at.strftime('%H:%M') != '00:00' %} · {{ a.event_at.strftime('%I:%M %p') }}{% endif %}{% if a.venue %} · <i class="fa fa-location-dot"></i>{{ a.venue }}{% endif %}</div>
+        {% endif %}
+        <div class="text-ink-2 mt-2" style="white-space:pre-line">{{ a.body }}</div>
+        {% if a.attachment %}
+          {% if a.attachment_is_image %}
+          <a href="{{ url_for('board.file', nid=a.id) }}" target="_blank"><img src="{{ url_for('board.file', nid=a.id) }}" alt="{{ a.attachment_name }}" loading="lazy" class="mt-3" style="max-width:100%;max-height:420px;border-radius:12px;border:1px solid var(--line)"></a>
+          {% else %}
+          <a href="{{ url_for('board.file', nid=a.id) }}" target="_blank" class="attach mt-3"><i class="fa fa-file-pdf"></i><span class="text-truncate">{{ a.attachment_name or 'Attachment.pdf' }}</span><i class="fa fa-arrow-up-right-from-square ms-auto"></i></a>
+          {% endif %}
+        {% endif %}
+        <div class="small text-ink-3 mt-3">{{ a.created_at|dt }}{% if a.author %} · {{ a.author.full_name }} ({{ a.author.role_label }}){% endif %}{% if a.updated_at and (a.updated_at - a.created_at).total_seconds() > 60 %} · edited{% endif %}</div>
+      </div>
+    </article>
+    {% else %}
+    <div class="card-x"><div class="bd">{{ empty('fa-bullhorn', 'No notices yet', 'Programs and announcements from the hall office will appear here.') }}</div></div>
+    {% endfor %}
+    {% if pg.pages > 1 %}
+    <div class="d-flex gap-2 justify-content-center">
+      {% if pg.has_prev %}<a class="btn btn-soft btn-sm" href="{{ url_for('board.index', page=pg.prev_num, category=cat or None) }}"><i class="fa fa-chevron-left"></i> Newer</a>{% endif %}
+      <span class="small text-ink-3 align-self-center">Page {{ pg.page }} of {{ pg.pages }}</span>
+      {% if pg.has_next %}<a class="btn btn-soft btn-sm" href="{{ url_for('board.index', page=pg.next_num, category=cat or None) }}">Older <i class="fa fa-chevron-right"></i></a>{% endif %}
+    </div>
+    {% endif %}
+  </div>
+  <div class="col-xl-4">
+    <div class="card-x">
+      <div class="hd"><i class="fa fa-calendar-day text-ink-3"></i><h2>Upcoming programs</h2></div>
+      <div class="bd flush">
+        {% for e in events %}
+        <a class="feed-item text-reset text-decoration-none" href="#n{{ e.id }}">
+          <span class="date-chip"><b>{{ e.event_at.strftime('%d') }}</b><small>{{ e.event_at.strftime('%b') }}</small></span>
+          <div class="min-w-0"><div class="fw-semibold text-truncate">{{ e.title }}</div>
+            <div class="small text-ink-3">{{ e.event_at.strftime('%a') }}{% if e.event_at.strftime('%H:%M') != '00:00' %} · {{ e.event_at.strftime('%I:%M %p') }}{% endif %}{% if e.venue %} · {{ e.venue }}{% endif %}</div></div>
+        </a>
+        {% else %}{{ empty('fa-calendar', 'Nothing scheduled') }}{% endfor %}
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}

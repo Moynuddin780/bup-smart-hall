@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+{% from "_macros.html" import empty with context %}
+{% block title %}Inbox{% endblock %}
+{% block page_title %}Inbox{% endblock %}
+{% block page_sub %}Your notifications — complaint updates, bills, payments and messages from the hall office{% endblock %}
+{% block content %}
+<div class="card-x"><div class="bd flush">
+  {% if rows %}
+  {% for n in rows %}
+  <div class="feed-item align-items-start py-3">
+    <span class="timeline-dot mt-2" style="background:{{ '#ef4444' if n.type=='alert' else '#f59e0b' if n.type=='warning' else '#16a34a' if n.type=='success' else '#2a3f8f' }}"></span>
+    <div class="flex-grow-1">
+      <div class="fw-semibold">{{ n.title }} {% if n.id in unread_ids %}<span class="b b-gold">new</span>{% endif %}</div>
+      <div class="text-ink-2" style="white-space:pre-line">{{ n.message }}</div>
+      <div class="small text-ink-3 mt-1">{{ n.created_at|dt }}{% if n.sender %} · {{ n.sender.full_name }}{% endif %}
+        {% if n.link %} · <a href="{{ n.link }}" class="fw-semibold">Open <i class="fa fa-arrow-right"></i></a>{% endif %}</div>
+    </div>
+  </div>
+  {% endfor %}
+  {% else %}{{ empty('fa-bell-slash', 'No notices yet') }}{% endif %}
+</div></div>
+{% endblock %}

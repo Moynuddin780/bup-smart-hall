@@ -1,0 +1,71 @@
+{% extends "base.html" %}
+{% block title %}My Profile{% endblock %}
+{% block page_title %}My profile{% endblock %}
+{% block page_sub %}Your photo is shown to the meal distributor when you collect food{% endblock %}
+{% block content %}
+<div class="profile-hero mb-4">
+  <form method="POST" enctype="multipart/form-data" class="chip-btn">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="action" value="avatar">
+    <img class="av av-xl" src="{{ url_for('main.user_photo', user_id=current_user.id) }}" alt="">
+    <label class="cam-ic" title="Upload a new picture"><i class="fa fa-camera"></i><input type="file" name="avatar" accept="image/*" hidden data-autosubmit></label>
+  </form>
+  <div class="flex-grow-1">
+    <div class="display fw-bold" style="font-size:1.6rem">{{ current_user.full_name }}</div>
+    <div style="opacity:.75">{{ p.student_id }} · {{ p.department or '—' }} · Batch {{ p.batch or '—' }}</div>
+    <div class="d-flex flex-wrap gap-2 mt-2">
+      <span class="b" style="background:#fff;color:var(--navy-700)"><i class="fa fa-utensils"></i>Meal ID {{ p.meal_id }}</span>
+      <span class="b" style="background:rgba(255,255,255,.15);color:#fff"><i class="fa {{ HALLS[p.hall].icon }}"></i>{{ p.hall|hall_name }} · Room {{ p.room_no or '—' }}</span>
+    </div>
+  </div>
+  {% if current_user.avatar %}
+  <form method="POST"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="action" value="remove_avatar">
+    <button class="btn btn-light btn-sm"><i class="fa fa-trash me-1"></i>Remove photo</button></form>
+  {% endif %}
+</div>
+{% if not current_user.avatar %}
+<div class="tip mb-4"><i class="fa fa-camera me-1"></i> <b>Add a clear, recent photo of your face</b> — tap the camera icon. It helps the distributor confirm it's you at the counter.</div>
+{% endif %}
+
+<div class="row g-4">
+  <div class="col-lg-7">
+    <div class="card-x">
+      <div class="hd"><i class="fa fa-pen text-ink-3"></i><h2>My details</h2></div>
+      <div class="bd">
+        <form method="POST" class="row g-3">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <div class="col-md-6"><label class="form-label">Phone</label><input name="phone" class="form-control" value="{{ current_user.phone or '' }}" placeholder="01XXXXXXXXX"></div>
+          <div class="col-md-6"><label class="form-label">Email</label><input type="email" name="email" class="form-control" value="{{ current_user.email or '' }}"></div>
+          <div class="col-md-5"><label class="form-label">Guardian name</label><input name="guardian_name" class="form-control" value="{{ p.guardian_name or '' }}"></div>
+          <div class="col-md-4"><label class="form-label">Guardian phone</label><input name="guardian_phone" class="form-control" value="{{ p.guardian_phone or '' }}"></div>
+          <div class="col-md-3"><label class="form-label">Blood group</label><select name="blood_group" class="form-select"><option value="">—</option>
+            {% for b in blood_groups %}<option {{ 'selected' if p.blood_group==b }}>{{ b }}</option>{% endfor %}</select></div>
+          <div class="col-12"><label class="form-label">Home address</label><input name="home_address" class="form-control" value="{{ p.home_address or '' }}"></div>
+          <div class="col-12"><button class="btn btn-navy"><i class="fa fa-save me-1"></i>Save details</button></div>
+        </form>
+      </div>
+    </div>
+  </div>
+  <div class="col-lg-5">
+    <div class="card-x">
+      <div class="hd"><i class="fa fa-building-columns text-ink-3"></i><h2>Hall record</h2><span class="b b-mute ms-auto">managed by hall office</span></div>
+      <div class="bd">
+        <dl class="kv">
+          <dt>Full name</dt><dd>{{ current_user.full_name }}</dd>
+          <dt>Student ID</dt><dd class="mono">{{ p.student_id }}</dd>
+          <dt>Meal ID</dt><dd><span class="meal-id">{{ p.meal_id }}</span></dd>
+          <dt>Hall</dt><dd>{{ p.hall|hall_name }}</dd>
+          <dt>Room</dt><dd>{{ p.room_no or '—' }}</dd>
+          <dt>Faculty</dt><dd>{{ p.faculty or '—' }}</dd>
+          <dt>Department</dt><dd>{{ p.department or '—' }}</dd>
+          <dt>Batch</dt><dd>{{ p.batch or '—' }}</dd>
+          <dt>Dining</dt><dd>{% if p.meal_enabled %}<span class="b b-ok">Enabled</span>{% else %}<span class="b b-bad">Suspended</span>{% endif %}</dd>
+        </dl>
+        <div class="small text-ink-3 mt-3">Something wrong here? Ask your hall admin to correct it.</div>
+      </div>
+    </div>
+  </div>
+  <div class="col-12">
+    {% with bill_url=url_for('student.profile'), pay_form=False %}{% include "student/_bill.html" %}{% endwith %}
+  </div>
+</div>
+{% endblock %}

@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+{% from "_macros.html" import empty with context %}
+{% block title %}Meal ID Cards{% endblock %}
+{% block page_title %}Meal ID cards{% endblock %}
+{% block page_sub %}{{ students|length }} card(s) · print and hand out — students show this at the counter{% endblock %}
+{% block content %}
+<div class="d-flex gap-2 mb-3 no-print">
+  <button class="btn btn-navy" onclick="window.print()"><i class="fa fa-print me-1"></i>Print</button>
+  <a href="{{ url_for('students.index') }}" class="btn btn-soft">Back</a>
+</div>
+{% if students %}
+<div class="cards-grid">
+  {% for s in students %}
+  <div class="meal-card">
+    <div class="l"><img src="{{ url_for('main.user_photo', user_id=s.user_id) }}" alt=""></div>
+    <div class="r">
+      <div class="d-flex align-items-center gap-2 mb-1"><img src="{{ url_for('static', filename='img/bup_logo.png') }}" style="width:18px;height:18px" alt=""><small class="fw-bold text-ink-3" style="font-size:.62rem;letter-spacing:.08em">BUP SMART HALL · {{ HALLS[s.hall].name|upper }}</small></div>
+      <div class="mid">{{ s.meal_id }}</div>
+      <div class="fw-semibold mt-1" style="font-size:.9rem">{{ s.name }}</div>
+      <div class="small text-ink-3">{{ s.student_id }} · Room {{ s.room_no or '—' }}</div>
+    </div>
+  </div>
+  {% endfor %}
+</div>
+{% else %}{{ empty('fa-id-badge', 'No active students') }}{% endif %}
+{% endblock %}

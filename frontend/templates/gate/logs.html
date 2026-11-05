@@ -1,0 +1,52 @@
+{% extends "base.html" %}
+{% from "_macros.html" import hall_badge, direction, empty, hall_select with context %}
+{% block title %}Movement Logs{% endblock %}
+{% block page_title %}Movement logs{% endblock %}
+{% block page_sub %}{{ pg.total }} record(s){% endblock %}
+{% block content %}
+<div class="card-x mb-3"><div class="bd">
+  <form class="filters" method="GET">
+    <div style="flex:1;min-width:180px"><label class="form-label">Search</label><input name="search" value="{{ f.search }}" class="form-control" placeholder="Name or Student ID"></div>
+    {{ hall_select('hall', f.hall) }}
+    <div><label class="form-label">Direction</label><select name="direction" class="form-select">
+      <option value="">All</option><option value="in" {{ 'selected' if f.direction=='in' }}>Entry</option><option value="out" {{ 'selected' if f.direction=='out' }}>Exit</option></select></div>
+    <div><label class="form-label">Method</label><select name="method" class="form-select">
+      <option value="">All</option><option value="face" {{ 'selected' if f.method=='face' }}>Face ID</option><option value="manual" {{ 'selected' if f.method=='manual' }}>Manual</option></select></div>
+    <div><label class="form-label">Date</label><input type="date" name="date" value="{{ f.date }}" class="form-control"></div>
+    <div style="min-width:auto"><button class="btn btn-navy"><i class="fa fa-filter"></i></button></div>
+    <div style="min-width:auto"><a class="btn btn-soft" href="{{ url_for('gate.export', **request.args) }}"><i class="fa fa-file-csv me-1"></i>Export CSV</a></div>
+    {% if request.args %}<div style="min-width:auto"><a class="btn btn-link" href="{{ url_for('gate.logs') }}">Clear</a></div>{% endif %}
+  </form>
+</div></div>
+
+<div class="card-x"><div class="bd flush">
+  {% if pg.items %}
+  <div class="tbl-wrap"><table class="tbl">
+    <thead><tr><th>Student</th><th>Hall</th><th>Direction</th><th>Date</th><th>Time</th><th>Method</th><th>By</th>{% if current_user.writable_halls %}<th></th>{% endif %}</tr></thead>
+    <tbody>{% for l in pg.items %}
+    <tr>
+      <td><div class="person"><img class="av av-sm" loading="lazy" src="{{ url_for('main.user_photo', user_id=l.user_id) }}" alt="">
+        <div><div class="nm">{% if l.student.student %}<a class="text-reset" href="{{ url_for('students.detail', pid=l.student.student.id) }}">{{ l.student.full_name }}</a>{% else %}{{ l.student.full_name }}{% endif %}</div><div class="meta">{{ l.student.username }}</div></div></div></td>
+      <td>{{ hall_badge(l.hall) }}</td><td>{{ direction(l) }}</td>
+      <td class="text-nowrap">{{ l.timestamp.strftime('%d %b %Y') }}</td><td class="fw-semibold">{{ l.time }}</td>
+      <td>{% if l.method=='manual' %}<span class="b b-warn"><i class="fa fa-pen"></i>Manual</span>{% else %}
+        <span class="d-inline-flex align-items-center gap-2"><span class="bar" style="width:50px;margin:0"><span style="width:{{ ((l.confidence or 0)*100)|int }}%;background:{{ '#22c55e' if (l.confidence or 0) >= 0.6 else '#f59e0b' }}"></span></span><small>{{ ((l.confidence or 0)*100)|int }}%</small></span>{% endif %}</td>
+      <td class="small text-ink-3">{{ l.logged_by or '' }}</td>
+      {% if current_user.writable_halls %}<td class="text-end">{% if current_user.can_write_hall(l.hall) %}
+        <form method="POST" action="{{ url_for('gate.delete_log', log_id=l.id) }}" data-confirm="Delete this log?"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <button class="btn btn-sm btn-soft"><i class="fa fa-trash"></i></button></form>{% endif %}</td>{% endif %}
+    </tr>{% endfor %}</tbody>
+  </table></div>
+  {% if pg.pages > 1 %}
+  <div class="d-flex justify-content-between align-items-center p-3 small">
+    <span class="text-ink-3">Page {{ pg.page }} of {{ pg.pages }}</span>
+    <div class="d-flex gap-2">
+      {% set args = request.args.to_dict() %}
+      {% if pg.has_prev %}{% set _ = args.update({'page': pg.prev_num}) %}<a class="btn btn-sm btn-soft" href="{{ url_for('gate.logs', **args) }}">← Newer</a>{% endif %}
+      {% if pg.has_next %}{% set _ = args.update({'page': pg.next_num}) %}<a class="btn btn-sm btn-soft" href="{{ url_for('gate.logs', **args) }}">Older →</a>{% endif %}
+    </div>
+  </div>
+  {% endif %}
+  {% else %}{{ empty('fa-inbox', 'No movement records found') }}{% endif %}
+</div></div>
+{% endblock %}

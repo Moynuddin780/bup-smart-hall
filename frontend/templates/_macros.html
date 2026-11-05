@@ -1,0 +1,85 @@
+{% macro nav_link(endpoint, icon, label, badge=None) -%}
+<a href="{{ url_for(endpoint) }}" class="{{ 'active' if request.endpoint == endpoint }}"><i class="fa {{ icon }}"></i> {{ label }}{% if badge %}<span class="pill">{{ badge }}</span>{% endif %}</a>
+{%- endmacro %}
+
+{% macro hall_badge(h) -%}
+{% if h in HALLS %}<span class="b b-{{ h }}"><i class="fa {{ HALLS[h].icon }}"></i>{{ HALLS[h].short }}</span>{% else %}<span class="b b-mute">—</span>{% endif %}
+{%- endmacro %}
+
+{% macro stat(icon, label, value, sub='', bg='#e6eaf6', fg='#1a2b5f') -%}
+<div class="stat">
+  <div class="ic" style="background:{{ bg }};color:{{ fg }}"><i class="fa {{ icon }}"></i></div>
+  <div class="min-w-0"><div class="lbl">{{ label }}</div><div class="val" style="color:{{ fg }}">{{ value }}</div>{% if sub %}<div class="sub">{{ sub }}</div>{% endif %}</div>
+</div>
+{%- endmacro %}
+
+{% macro person(user, sub='', size='') -%}
+<div class="person">
+  <img class="av {{ size }}" loading="lazy" src="{{ url_for('main.user_photo', user_id=user.id) }}" alt="">
+  <div class="min-w-0"><div class="nm text-truncate">{{ user.full_name }}</div>{% if sub %}<div class="meta">{{ sub }}</div>{% endif %}</div>
+</div>
+{%- endmacro %}
+
+{% macro empty(icon, text, sub='') -%}
+<div class="empty"><i class="fa {{ icon }}"></i><div class="fw-semibold">{{ text }}</div>{% if sub %}<small>{{ sub }}</small>{% endif %}</div>
+{%- endmacro %}
+
+{# menu: todays_menu(hall) → each tile also shows what is cooked; cameras=False hides the dining-camera counts #}
+{% macro meal_tiles(summary, current=None, menu=None, cameras=True) -%}
+<div class="meal-tiles">
+  {% for m in summary.meals %}
+  <div class="meal-tile {{ m.key }} {{ 'now' if current == m.key and summary.date == now.date() }}">
+    <div class="t"><span>{{ m.emoji }}</span>{{ m.label }}<span class="ms-auto text-ink-3 fw-normal" style="text-transform:none;letter-spacing:0">{{ m.start }}–{{ m.end }}</span></div>
+    <div class="big" style="color:var(--{{ m.key }})">{{ m.planned }}</div>
+    <div class="row-s"><span>meals ON</span><span><b class="text-success">{{ m.served }}</b> served{% if m.extra %} · <b class="text-danger">+{{ m.extra }}</b> extra{% endif %}</span></div>
+    <div class="bar"><span style="width:{{ [m.pct,100]|min }}%"></span></div>
+    {% if menu %}{{ menu_line(menu.by_key[m.key].text, menu.by_key[m.key].posted) }}{% endif %}
+    {% if cameras and (m.seen or m.no_meal) %}<div class="row-s mt-1"><span><i class="fa fa-video"></i> {{ m.seen }} seen by camera</span>{% if m.no_meal %}<span class="text-danger fw-semibold">{{ m.no_meal }} without meal</span>{% endif %}</div>{% endif %}
+  </div>
+  {% endfor %}
+</div>
+{%- endmacro %}
+
+{% macro menu_line(items, posted=False) -%}
+<div class="menu-line {{ 'unset' if not items }}"><span class="lbl">Menu</span><span class="bn">{{ items or 'Not set yet' }}</span>{% if posted %}<span class="b b-gold ms-auto" title="The kitchen changed the routine menu for today">Today's special</span>{% endif %}</div>
+{%- endmacro %}
+
+{# weekly food routine — one table per hall (tabs when there are several) #}
+{% macro food_routine_card(halls) -%}
+<div class="card-x mt-4 routine-card">
+  <div class="hd"><i class="fa fa-calendar-week text-ink-3"></i><h2>Food routine</h2>
+    <div class="actions">
+      {% if halls|length > 1 %}<div class="seg">{% for h in halls %}<a href="#" data-routine-tab="{{ h }}" class="{{ 'on' if loop.first }}">{{ HALLS[h].short }}</a>{% endfor %}</div>{% endif %}
+      {% for h in halls %}{% if current_user.can_write_hall(h) %}<a href="{{ url_for('routine.edit', hall=h) }}" class="btn btn-sm btn-soft" data-routine-pane="{{ h }}" {{ 'hidden' if not loop.first }}><i class="fa fa-pen me-1"></i>Edit</a>{% endif %}{% endfor %}
+    </div></div>
+  <div class="bd flush">
+  {% for h in halls %}{% set rt = food_routine(h) %}
+    <div class="tbl-wrap" data-routine-pane="{{ h }}" {{ 'hidden' if not loop.first }}>
+      <table class="tbl routine">
+        <thead><tr><th>Day</th>{% for m in rt.meals %}<th>{{ m.emoji }} {{ m.label }}<small>{{ m.range }}</small></th>{% endfor %}</tr></thead>
+        <tbody>
+        {% for d in rt.rows %}
+        <tr class="{{ 'today' if d.today }}"><th scope="row">{{ d.name }}{% if d.today %}<span class="b b-gold ms-2">Today</span>{% endif %}</th>
+          {% for m in rt.meals %}<td class="bn">{{ d.meals[m.key] or '—' }}</td>{% endfor %}</tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  {% endfor %}
+  </div>
+</div>
+{%- endmacro %}
+
+{% macro direction(log) -%}
+<span class="b {{ 'b-in' if log.direction=='in' else 'b-out' }}"><i class="fa {{ 'fa-arrow-right-to-bracket' if log.direction=='in' else 'fa-arrow-right-from-bracket' }}"></i>{{ 'ENTRY' if log.direction=='in' else 'EXIT' }}</span>
+{%- endmacro %}
+
+{% macro hall_select(name='hall', selected='', all_label='All halls') -%}
+{% if current_user.readable_halls|length > 1 %}
+<div><label class="form-label">Hall</label>
+<select name="{{ name }}" class="form-select">
+  {% if all_label %}<option value="">{{ all_label }}</option>{% endif %}
+  {% for hid in current_user.readable_halls %}<option value="{{ hid }}" {{ 'selected' if selected==hid }}>{{ HALLS[hid].name }}</option>{% endfor %}
+</select></div>
+{% endif %}
+{%- endmacro %}

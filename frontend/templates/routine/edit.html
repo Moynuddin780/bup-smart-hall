@@ -1,0 +1,27 @@
+{% extends "base.html" %}
+{% block title %}Food Routine{% endblock %}
+{% block page_title %}Food routine · {{ HALLS[hall].name }}{% endblock %}
+{% block page_sub %}What is cooked each day of the week — shown on every dashboard, and today's line is the daily menu{% endblock %}
+{% block content %}
+{% if current_user.writable_halls|length > 1 %}
+<div class="seg mb-3">{% for h in current_user.writable_halls %}<a href="{{ url_for('routine.edit', hall=h) }}" class="{{ 'on' if h==hall }}"><i class="fa {{ HALLS[h].icon }} me-1"></i>{{ HALLS[h].short }}</a>{% endfor %}</div>
+{% endif %}
+<form method="POST" class="card-x">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <div class="hd"><i class="fa fa-calendar-week text-ink-3"></i><h2>Weekly routine</h2></div>
+  <div class="bd flush"><div class="tbl-wrap"><table class="tbl routine">
+    <thead><tr><th>Day</th>{% for m in rt.meals %}<th>{{ m.emoji }} {{ m.label }}<small>{{ m.range }}</small></th>{% endfor %}</tr></thead>
+    <tbody>
+    {% for d in rt.rows %}
+    <tr class="{{ 'today' if d.today }}"><th scope="row">{{ d.name }}</th>
+      {% for m in rt.meals %}<td><textarea class="form-control form-control-sm bn" name="{{ m.key }}_{{ d.weekday }}" rows="2" maxlength="300"
+        aria-label="{{ d.name }} {{ m.label }}">{{ d.meals[m.key] }}</textarea></td>{% endfor %}</tr>
+    {% endfor %}
+    </tbody>
+  </table></div></div>
+  <div class="bd d-flex gap-2 flex-wrap align-items-center border-top">
+    <button class="btn btn-navy px-4"><i class="fa fa-save me-1"></i>Save routine</button>
+    <span class="small text-ink-3">To change the menu of one date only, use <b>Post the menu</b> on the Kitchen board.</span>
+  </div>
+</form>
+{% endblock %}

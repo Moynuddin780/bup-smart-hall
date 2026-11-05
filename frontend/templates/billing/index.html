@@ -1,0 +1,204 @@
+{% extends "base.html" %}
+{% from "_macros.html" import empty, hall_select with context %}
+{% block title %}Meal Rate & Bazar{% endblock %}
+{% block page_title %}Meal rate &amp; bazar{% endblock %}
+{% block page_sub %}{{ HALLS[hall].name }} · {{ data.first.strftime('%B %Y') }} · enter food costs, the meal rate and every student's bill update automatically{% endblock %}
+{% block content %}
+{% set month = data.key %}
+<div class="card-x mb-4"><div class="bd">
+  <form class="filters">
+    {{ hall_select('hall', hall, None) }}
+    <div><label class="form-label">Month</label><input type="month" name="month" value="{{ month }}" class="form-control"></div>
+    <div style="min-width:auto"><button class="btn btn-navy">Show</button></div>
+    <div style="min-width:auto" class="ms-auto"><a class="btn btn-soft" href="{{ url_for('billing.bills', hall=hall, month=month) }}"><i class="fa fa-receipt me-1"></i>Student bills</a></div>
+  </form>
+</div></div>
+
+{% if data.closed %}
+<div class="banner closed mb-4"><i class="fa fa-lock"></i><div class="flex-grow-1"><b>{{ data.first.strftime('%B %Y') }} is closed.</b> Bills are final and were sent to students{% if data.bm.closed_at %} on {{ data.bm.closed_at|dt }}{% endif %}. Payments can still be recorded.</div>
+  {% if can_write %}<form method="POST" action="{{ url_for('billing.month_settings') }}" data-confirm="Reopen {{ data.first.strftime('%B %Y') }}? Costs can be changed again and bills may change.">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="hall" value="{{ hall }}"><input type="hidden" name="month" value="{{ month }}">
+    <button name="action" value="reopen" class="btn btn-sm btn-light"><i class="fa fa-lock-open me-1"></i>Reopen</button></form>{% endif %}
+</div>
+{% endif %}
+
+<div class="row g-3 mb-4">
+  <div class="col-6 col-xl-3"><div class="stat"><div class="ic" style="background:#fef3c7;color:#b45309"><i class="fa fa-basket-shopping"></i></div>
+    <div><div class="lbl">Total cost</div><div class="val" style="color:#b45309">{{ s.cost_total|tk(0) }}</div><div class="sub">{{ s.cost_month|tk(0) }} monthly stock</div></div></div></div>
+  <div class="col-6 col-xl-3"><div class="stat"><div class="ic" style="background:#e6eaf6;color:#1a2b5f"><i class="fa fa-bowl-food"></i></div>
+    <div><div class="lbl">Meals billed</div><div class="val" style="color:#1a2b5f">{{ s.meals_billed }}</div><div class="sub">{{ s.meals_month }} planned in the month</div></div></div></div>
+  <div class="col-6 col-xl-3"><div class="stat"><div class="ic" style="background:#dcfce7;color:#15803d"><i class="fa fa-scale-balanced"></i></div>
+    <div><div class="lbl">Avg meal rate</div><div class="val" style="color:#15803d">{{ s.avg_rate|tk }}</div><div class="sub">per meal{{ ' so far' if not data.closed }}</div></div></div></div>
+  <div class="col-6 col-xl-3"><div class="stat"><div class="ic" style="background:#ecebff;color:#4f46e5"><i class="fa fa-clock"></i></div>
+    <div class="min-w-0"><div class="lbl">Rate by meal time</div>
+      <div class="small mt-1">{% for k, m in MEALS.items() %}<div class="d-flex justify-content-between gap-2"><span>{{ m.emoji }} {{ m.label }}</span><b>{{ s.avg_by_meal[k]|tk }}</b></div>{% endfor %}</div></div></div></div>
+</div>
+
+{% if s.missing_cost_days and not data.closed %}
+<div class="tip mb-3"><i class="fa fa-circle-exclamation me-1"></i><b>{{ s.missing_cost_days }} day(s)</b> up to today have no bazar cost yet — their meals only carry the monthly share. Add the costs below.</div>
+{% endif %}
+{% if s.unallocated > 0.005 %}
+<div class="tip mb-3" style="border-color:var(--bad);background:var(--bad-soft)"><i class="fa fa-triangle-exclamation me-1"></i><b>{{ s.unallocated|tk }}</b> is charged to a meal or day with no meals billed, so nobody pays it. Move it to "Whole day" / "Whole month" or the right date.</div>
+{% endif %}
+
+<div class="row g-4 mb-4">
+  <div class="col-xl-5">
+    {% if can_write and not data.closed %}
+    <div class="card-x mb-4">
+      <div class="hd"><i class="fa fa-cart-plus text-ink-3"></i><h2>Add bazar / cost</h2></div>
+      <div class="bd">
+        <form method="POST" action="{{ url_for('billing.add_expenses') }}" id="bazar">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="hall" value="{{ hall }}"><input type="hidden" name="month" value="{{ month }}">
+          <div class="row g-2 mb-3">
+            <div class="col-sm-5"><label class="form-label">Date</label>
+              <input type="date" name="date" class="form-control" value="{{ (day or default_day.isoformat()) }}" min="{{ data.first.isoformat() }}" max="{{ data.last.isoformat() }}" required></div>
+            <div class="col-sm-7"><label class="form-label">Charge to</label>
+              <select name="scope" class="form-select" id="scope">
+                {% for k, v in scopes.items() %}<option value="{{ k }}" data-hint="{{ v.hint }}" {{ 'selected' if k=='lunch' }}>{{ v.label }}</option>{% endfor %}
+              </select><div class="small text-ink-3 mt-1" id="scope-hint"></div></div>
+          </div>
+          <div class="tbl-wrap"><table class="tbl items" id="items">
+            <thead><tr><th style="min-width:130px">Item</th><th style="width:58px">Qty</th><th style="width:58px">Unit</th><th style="width:78px">Price/unit</th><th style="width:88px">Amount ৳</th><th></th></tr></thead>
+            <tbody></tbody>
+          </table></div>
+          <datalist id="item-list">{% for it in suggestions %}<option value="{{ it.item }}"></option>{% endfor %}</datalist>
+          <div class="d-flex align-items-center gap-2 mt-2">
+            <button type="button" class="btn btn-sm btn-soft" id="add-row"><i class="fa fa-plus me-1"></i>Add row</button>
+            <span class="ms-auto small text-ink-3">Total</span><b class="display" id="items-total">৳0.00</b>
+          </div>
+          <button class="btn btn-navy w-100 mt-3"><i class="fa fa-save me-1"></i>Save costs</button>
+        </form>
+      </div>
+    </div>
+    <div class="card-x mb-4">
+      <div class="hd"><i class="fa fa-coins text-ink-3"></i><h2>Fixed charge</h2></div>
+      <div class="bd">
+        <form method="POST" action="{{ url_for('billing.month_settings') }}" class="d-flex gap-2 align-items-end">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="hall" value="{{ hall }}"><input type="hidden" name="month" value="{{ month }}">
+          <div class="flex-grow-1"><label class="form-label">Per student this month (৳)</label>
+            <input type="number" step="0.01" min="0" name="fixed_charge" class="form-control" value="{{ '%.2f'|format(data.fixed_charge) }}"></div>
+          <button name="action" value="fixed" class="btn btn-soft">Save</button>
+        </form>
+        <div class="small text-ink-3 mt-2">Optional flat amount (e.g. service / establishment charge) added to the bill of every student who ate at least one meal.</div>
+      </div>
+    </div>
+    {% endif %}
+    <div class="card-x mb-4">
+      <div class="hd"><i class="fa fa-calculator text-ink-3"></i><h2>How the rate is worked out</h2></div>
+      <div class="bd small text-ink-2">
+        <div class="formula">meal rate = <b>that meal's cost</b> ÷ its meals<br>+ <b>whole-day cost</b> ÷ all meals that day<br>+ <b>whole-month cost</b> ÷ all meals of the month</div>
+        <ul class="ps-3 mt-2 mb-0">
+          <li>Fish, meat, vegetables bought for a meal → charge to that meal.</li>
+          <li>Rice, oil, spices, gas, cook / staff pay → <b>Whole month</b>, so one big purchase doesn't make one day expensive.</li>
+          <li>A student pays for every meal that was <b>ON</b> (the kitchen cooked it) and any extra meal served.</li>
+          <li>Close the month when all costs are in — bills become final and every student is notified.</li>
+        </ul>
+        <div class="mt-2">Monthly share right now: <b>{{ s.shared_per_meal|tk }}</b> per meal.</div>
+      </div>
+    </div>
+    {% if can_write and not data.closed %}
+    <form method="POST" action="{{ url_for('billing.month_settings') }}" data-confirm="Close {{ data.first.strftime('%B %Y') }}? Costs will be locked and every student gets their final bill in the inbox.">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="hall" value="{{ hall }}"><input type="hidden" name="month" value="{{ month }}">
+      <button name="action" value="close" class="btn btn-gold w-100"><i class="fa fa-lock me-1"></i>Close {{ data.first.strftime('%B') }} &amp; send bills</button>
+    </form>
+    {% endif %}
+  </div>
+
+  <div class="col-xl-7">
+    <div class="card-x">
+      <div class="hd"><i class="fa fa-table text-ink-3"></i><h2>Daily meal rate</h2><span class="small text-ink-3 ms-auto">click a date to see its costs</span></div>
+      <div class="bd flush"><div class="tbl-wrap" style="max-height:760px">
+        <table class="tbl rate-tbl">
+          <thead><tr><th>Date</th>{% for k, m in MEALS.items() %}<th class="text-end">{{ m.emoji }} {{ m.label }}</th>{% endfor %}<th class="text-end">Cost</th><th class="text-end">Meals</th></tr></thead>
+          <tbody>
+          {% for d in data.days %}
+          <tr class="{{ 'future' if not d.billed }} {{ 'sel' if day == d.date.isoformat() }} {{ 'today' if d.date == now.date() }}">
+            <td class="text-nowrap"><a href="{{ url_for('billing.index', hall=hall, month=month, day=d.date.isoformat()) }}#costs" class="text-reset text-decoration-none"><b>{{ d.date.strftime('%d') }}</b> <span class="text-ink-3">{{ d.date.strftime('%a') }}</span></a>
+              {% if d.no_cost %}<i class="fa fa-circle-exclamation text-warning ms-1" title="No cost entered"></i>{% endif %}</td>
+            {% for k in MEALS %}{% set c = d.meals[k] %}
+            <td class="text-end">{% if d.billed and c.count %}<b>{{ c.rate|tk }}</b><div class="tiny">{{ c.count }} meals{% if c.cost %} · {{ c.cost|tk(0) }}{% endif %}</div>{% elif c.count %}<span class="tiny">{{ c.count }} planned</span>{% else %}<span class="text-ink-3">—</span>{% endif %}</td>
+            {% endfor %}
+            <td class="text-end">{{ d.cost|tk(0) if d.cost else '—' }}{% if d.day_cost %}<div class="tiny">{{ d.day_cost|tk(0) }} whole day</div>{% endif %}</td>
+            <td class="text-end">{{ d.count }}</td>
+          </tr>
+          {% endfor %}
+          </tbody>
+          <tfoot><tr><td>Month</td>{% for k in MEALS %}<td class="text-end">{{ s.avg_by_meal[k]|tk }}</td>{% endfor %}<td class="text-end">{{ s.cost_total|tk(0) }}</td><td class="text-end">{{ s.meals_billed }}</td></tr></tfoot>
+        </table>
+      </div></div>
+    </div>
+  </div>
+</div>
+
+<div class="card-x" id="costs">
+  <div class="hd"><i class="fa fa-receipt text-ink-3"></i><h2>Cost entries{% if day %} · {{ day }}{% endif %}</h2>
+    {% if day %}<a href="{{ url_for('billing.index', hall=hall, month=month) }}#costs" class="btn btn-sm btn-soft">Whole month</a>{% endif %}
+    <span class="ms-auto b b-mute">{{ expenses|length }} · {{ expenses|sum(attribute='amount')|tk }}</span></div>
+  <div class="bd flush">
+    {% if expenses %}
+    <div class="tbl-wrap"><table class="tbl">
+      <thead><tr><th>Date</th><th>Charged to</th><th>Item</th><th class="text-end">Qty</th><th class="text-end">Price/unit</th><th class="text-end">Amount</th><th>Entered by</th>{% if can_write and not data.closed %}<th></th>{% endif %}</tr></thead>
+      <tbody>{% for e in expenses %}
+        <tr><td class="text-nowrap">{{ e.date.strftime('%d %b') }}</td>
+          <td><span class="b {{ 'b-' ~ e.scope if e.scope in MEALS else ('b-gold' if e.scope=='month' else 'b-navy') }}">{{ scopes[e.scope].label if e.scope in scopes else e.scope }}</span></td>
+          <td class="fw-semibold">{{ e.item }}</td>
+          <td class="text-end">{% if e.quantity is not none %}{{ '%g'|format(e.quantity) }} {{ e.unit or '' }}{% endif %}</td>
+          <td class="text-end">{{ e.unit_price|tk if e.unit_price is not none else '' }}</td>
+          <td class="text-end fw-semibold">{{ e.amount|tk }}</td>
+          <td class="small text-ink-3">{{ e.author.full_name if e.author else '' }}</td>
+          {% if can_write and not data.closed %}<td class="text-end"><form method="POST" action="{{ url_for('billing.delete_expense', eid=e.id) }}" data-confirm="Remove {{ e.item }} ({{ e.amount|tk }})?">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="day" value="{{ day }}"><button class="btn btn-sm btn-soft"><i class="fa fa-trash"></i></button></form></td>{% endif %}</tr>
+      {% endfor %}</tbody>
+    </table></div>
+    {% else %}{{ empty('fa-basket-shopping', 'No costs entered' ~ (' for this day' if day else ' this month')) }}{% endif %}
+  </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+{% if can_write and not data.closed %}
+<script>
+const LAST = {{ suggestions|tojson }}.reduce((m, it) => (m[it.item.toLowerCase()] = it, m), {});
+const body = document.querySelector('#items tbody');
+const money = v => '৳' + (v || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+function addRow() {
+  const tr = document.createElement('tr');
+  tr.innerHTML = `<td><input name="item" class="form-control form-control-sm" list="item-list" placeholder="e.g. Chicken"></td>
+    <td><input name="quantity" class="form-control form-control-sm" inputmode="decimal"></td>
+    <td><input name="unit" class="form-control form-control-sm" placeholder="kg"></td>
+    <td><input name="unit_price" class="form-control form-control-sm" inputmode="decimal"></td>
+    <td><input name="amount" class="form-control form-control-sm" inputmode="decimal"></td>
+    <td><button type="button" class="btn btn-sm btn-link text-ink-3 p-0 del" aria-label="Remove row"><i class="fa fa-xmark"></i></button></td>`;
+  body.appendChild(tr);
+  return tr;
+}
+const num = el => parseFloat((el.value || '').replace(/,/g, ''));
+function recalc() {
+  let total = 0;
+  body.querySelectorAll('tr').forEach(tr => {
+    const [q, p, a] = ['quantity', 'unit_price', 'amount'].map(n => tr.querySelector(`[name=${n}]`));
+    if (!a.dataset.manual && !isNaN(num(q)) && !isNaN(num(p))) a.value = (num(q) * num(p)).toFixed(2);
+    if (!isNaN(num(a))) total += num(a);
+  });
+  document.getElementById('items-total').textContent = money(total);
+}
+body.addEventListener('input', e => {
+  const tr = e.target.closest('tr');
+  if (e.target.name === 'amount') e.target.dataset.manual = e.target.value ? 1 : '';
+  if (e.target.name === 'item') {
+    const last = LAST[e.target.value.trim().toLowerCase()];
+    const unit = tr.querySelector('[name=unit]'), price = tr.querySelector('[name=unit_price]');
+    if (last) { if (!unit.value) unit.value = last.unit || ''; if (!price.value && last.unit_price != null) price.value = last.unit_price; }
+  }
+  if (tr === body.lastElementChild && tr.querySelector('[name=item]').value) addRow();
+  recalc();
+});
+body.addEventListener('click', e => { if (e.target.closest('.del') && body.children.length > 1) { e.target.closest('tr').remove(); recalc(); } });
+document.getElementById('add-row').onclick = () => addRow().querySelector('input').focus();
+const scope = document.getElementById('scope'), hint = document.getElementById('scope-hint');
+const showHint = () => hint.textContent = scope.selectedOptions[0].dataset.hint;
+scope.onchange = showHint; showHint();
+for (let i = 0; i < 3; i++) addRow();
+</script>
+{% endif %}
+{% endblock %}

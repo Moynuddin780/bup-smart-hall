@@ -1,0 +1,56 @@
+# BUP Smart Hall — DeepX DX-M1 NPU edition
+#
+#   cp .env.example .env               # then edit (UID/GID, port, tuning)
+#   docker/prepare_vendor.sh           # once per host DXRT version
+#   docker compose up -d --build
+#   docker compose logs -f
+#
+# Host prerequisites: DX-M1 driver + dxrtd service running (`dxrt-cli -s` works), Intel iGPU for
+# VA-API decoding (optional, CPU decoding otherwise). See README → Deployment.
+name: bup-smart-hall
+
+services:
+  smarthall:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile
+      args:
+        BUILD_JOBS: "${BUILD_JOBS:-0}"   # 0 = all cores
+    image: bup-smart-hall:3.0.0
+    container_name: bup-smart-hall
+    # host networking: RTSP from the cameras needs no port mapping, and dxrtd's abstract IPC socket
+    # (@dxrt_dynamic_ipc.sock) only exists in the host network namespace. The server listens on PORT.
+    network_mode: host
+    # host PID namespace: libdxrt looks for a process named "dxrtd" in /proc before every inference engine
+    pid: host
+    # host IPC namespace: DXRT <= 3.3 talks to dxrtd over SysV message queues + /dev/shm; in a private
+    # IPC namespace the first InferenceEngine waits forever
+    ipc: host
+    devices:
+      - /dev/dxrt0:/dev/dxrt0          # DX-M1 NPU
+      - /dev/dri:/dev/dri              # Intel iGPU: H.264/H.265 decoding + scaling (GStreamer VA-API)
+    group_add:
+      - "${RENDER_GID:-992}"           # the host's "render" group (getent group render) owns /dev/dri/renderD*
+    # run as the host user who owns ./instance and ./data
+    user: "${SMARTHALL_UID:-1000}:${SMARTHALL_GID:-1000}"
+    env_file: .env
+    volumes:
+      - ./instance:/app/instance       # SQLite database (WAL) — back this up
+      - ./data:/app/data               # student photos + face templates, avatars, attachments, exports
+      - ./models:/app/models:ro        # NPU models (.dxnn)
+    restart: unless-stopped
+    # GStreamer + VA-API + DXRT hold dozens of file descriptors per camera; the default soft limit (1024)
+    # runs out with many cameras
+    ulimits:
+      nofile:
+        soft: 65536
+        hard: 65536
+      core:                            # no multi-GB core dumps on the (small) system disk
+        soft: 0
+        hard: 0
+    stop_grace_period: 20s
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "5"

@@ -1,0 +1,60 @@
+{# One student's month, day by day. Needs: bill (billing.student_bill), bill_url (page to reload), pay_form (bool) #}
+{% set r = bill.row %}
+<div class="card-x" id="bill">
+  <div class="hd flex-wrap"><i class="fa fa-receipt text-ink-3"></i><h2>Meal bill · {{ bill.first.strftime('%B %Y') }}</h2>
+    {% if bill.closed %}<span class="b b-navy"><i class="fa fa-lock"></i>Final</span>{% else %}<span class="b b-warn" title="Rates change as the hall enters costs; final when the month is closed"><i class="fa fa-hourglass-half"></i>Running</span>{% endif %}
+    <form class="actions" method="GET" action="{{ bill_url }}#bill"><input type="month" name="month" value="{{ bill.key }}" class="form-control form-control-sm" onchange="this.form.submit()" aria-label="Month"></form>
+  </div>
+  <div class="bd">
+    <div class="row g-3 mb-3">
+      <div class="col-6 col-md-3"><div class="mini"><div class="lbl">Meals billed</div><div class="val">{{ r.meals }}</div><div class="sub">☀️{{ r.by_meal.breakfast }} · 🍛{{ r.by_meal.lunch }} · 🌙{{ r.by_meal.dinner }}</div></div></div>
+      <div class="col-6 col-md-3"><div class="mini"><div class="lbl">Bill{{ '' if bill.closed else ' so far' }}</div><div class="val">{{ r.total|tk }}</div><div class="sub">avg {{ (r.meal_amount / r.meals)|tk if r.meals else '—' }} / meal</div></div></div>
+      <div class="col-6 col-md-3"><div class="mini"><div class="lbl">Paid</div><div class="val text-success">{{ r.paid|tk }}</div><div class="sub">{{ bill.payments|length }} payment(s)</div></div></div>
+      <div class="col-6 col-md-3"><div class="mini {{ 'due' if r.due > 0 }}"><div class="lbl">{{ 'Due' if r.due >= 0 else 'Advance' }}</div><div class="val">{{ (r.due if r.due >= 0 else -r.due)|tk }}</div><div class="sub">{{ 'pay at the hall office' if r.due > 0 else 'all clear' }}</div></div></div>
+    </div>
+    {% if pay_form %}
+    <form method="POST" action="{{ url_for('billing.add_payment') }}" class="filters mb-3">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="profile_id" value="{{ r.profile.id }}">
+      <input type="hidden" name="month" value="{{ bill.key }}"><input type="hidden" name="hall" value="{{ r.profile.hall }}"><input type="hidden" name="next" value="student">
+      <div><label class="form-label">Amount (৳)</label><input type="number" step="0.01" min="0.01" name="amount" class="form-control" value="{{ '%.2f'|format(r.due) if r.due > 0 else '' }}" required></div>
+      <div><label class="form-label">Method</label><select name="method" class="form-select">{% for k, v in PAYMENT_METHODS.items() %}<option value="{{ k }}">{{ v }}</option>{% endfor %}</select></div>
+      <div><label class="form-label">Receipt / TrxID</label><input name="reference" class="form-control" maxlength="60"></div>
+      <div style="min-width:auto"><button class="btn btn-gold"><i class="fa fa-hand-holding-dollar me-1"></i>Record payment</button></div>
+    </form>
+    {% endif %}
+    <div class="tbl-wrap bill-wrap"><table class="tbl bill-tbl">
+      <thead><tr><th>Date</th>{% for k, m in MEALS.items() %}<th class="text-end">{{ m.emoji }} {{ m.label }}</th>{% endfor %}<th class="text-end">Day total</th><th class="text-end run">Running</th></tr></thead>
+      <tbody>
+      {% for d in bill.days %}
+      <tr class="{{ 'future' if not d.billed }} {{ 'today' if d.date == now.date() }}">
+        <td class="text-nowrap"><b>{{ d.date.strftime('%d') }}</b> <span class="text-ink-3">{{ d.date.strftime('%a') }}</span>
+          {% if d.billed and d.no_cost %}<i class="fa fa-circle-exclamation text-warning ms-1" title="Hall has not entered this day's bazar cost yet"></i>{% endif %}</td>
+        {% for k in MEALS %}{% set c = d.cells[k] %}
+        <td class="text-end">
+          {% if not c.on %}<span class="off">OFF</span>
+          {% elif not d.billed %}<span class="plan">ON</span>
+          {% else %}<span class="amt">{{ c.amount|tk }}</span>{% if not c.served %}<i class="fa fa-user-clock text-ink-3 ms-1" title="Meal was ON but not collected"></i>{% endif %}{% endif %}
+        </td>
+        {% endfor %}
+        <td class="text-end fw-semibold">{{ d.total|tk if d.billed else '' }}</td>
+        <td class="text-end text-ink-3 run">{{ d.running|tk if d.billed else '' }}</td>
+      </tr>
+      {% endfor %}
+      </tbody>
+      <tfoot>
+        <tr><td>Meals</td>{% for k in MEALS %}<td class="text-end">{{ r.by_meal[k] }}</td>{% endfor %}<td class="text-end">{{ r.meal_amount|tk }}</td><td class="run"></td></tr>
+        {% if r.fixed %}<tr><td colspan="4">Fixed monthly charge</td><td class="text-end">{{ r.fixed|tk }}</td><td class="run"></td></tr>{% endif %}
+        <tr class="grand"><td colspan="4">Total bill</td><td class="text-end">{{ r.total|tk }}</td><td class="run"></td></tr>
+      </tfoot>
+    </table></div>
+    <div class="small text-ink-3 mt-2">
+      <i class="fa fa-circle-info me-1"></i>A meal is billed when it was <b>ON</b> for you (the kitchen cooked it) — <i class="fa fa-user-clock"></i> means you did not collect it. Turn meals OFF before the deadline to avoid paying for them.
+      {% if not bill.closed %}Rates are final when the hall closes the month.{% endif %}
+    </div>
+    {% if bill.payments %}
+    <div class="mt-3"><div class="small fw-semibold text-ink-2 mb-1">Payments</div>
+      {% for p in bill.payments %}<div class="small"><i class="fa fa-check text-success me-1"></i>{{ p.amount|tk }} · {{ PAYMENT_METHODS.get(p.method, p.method) }}{% if p.reference %} · {{ p.reference }}{% endif %} · {{ p.created_at|dt }}</div>{% endfor %}
+    </div>
+    {% endif %}
+  </div>
+</div>

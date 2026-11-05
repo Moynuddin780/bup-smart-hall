@@ -1,0 +1,135 @@
+{% extends "base.html" %}
+{% from "_macros.html" import stat, meal_tiles, person, direction, hall_badge, empty, food_routine_card with context %}
+{% block title %}Dashboard{% endblock %}
+{% block page_title %}Dashboard{% endblock %}
+{% block page_sub %}{{ today.strftime('%A, %d %B %Y') }} · {{ current_user.role_label }}{% endblock %}
+{% block content %}
+
+{% if alerts %}
+<div class="card-x mb-4" style="border-color:#fecaca">
+  <div class="hd"><i class="fa fa-triangle-exclamation text-danger"></i><h2>Open alerts</h2>
+    <div class="actions"><a href="{{ url_for('gate.alerts') }}" class="btn btn-sm btn-soft">View all</a></div></div>
+  <div class="bd flush">
+    {% for a in alerts %}
+    <div class="feed-item"><span class="b {{ 'b-bad' if a.level=='danger' else 'b-warn' }}">{{ a.created_at.strftime('%I:%M %p') }}</span>
+      <div class="min-w-0"><div class="fw-semibold text-truncate">{{ a.title }}</div><div class="small text-ink-3 text-truncate">{{ a.message }}</div></div></div>
+    {% endfor %}
+  </div>
+</div>
+{% endif %}
+
+{% for c in cards %}
+<div class="hall-head {{ c.hall }}"><span class="chip"><i class="fa {{ c.info.icon }}"></i></span>{{ c.info.name }}
+  {% if current_user.can_write_hall(c.hall) %}
+  <span class="ms-auto d-flex gap-2 flex-wrap">
+    <a href="{{ url_for('gate.console', hall=c.hall) }}" class="btn btn-sm btn-{{ c.hall }}"><i class="fa fa-camera me-1"></i>Gate</a>
+    <a href="{{ url_for('service.home', hall=c.hall) }}" class="btn btn-sm btn-soft"><i class="fa fa-bowl-food me-1"></i>Serve</a>
+  </span>
+  {% endif %}
+</div>
+
+<div class="row g-3 mb-3">
+  <div class="col-6 col-xl-3">{{ stat('fa-users', 'Residents', c.gate.total, 'active students', '#e6eaf6', '#1a2b5f') }}</div>
+  <div class="col-6 col-xl-3">{{ stat('fa-person-shelter', 'Inside now', c.gate.currently_in, 'last seen entering', '#dcfce7', '#15803d') }}</div>
+  <div class="col-6 col-xl-3">{{ stat('fa-arrow-right-to-bracket', 'Entries today', c.gate.today_in, '', '#fef3c7', '#b45309') }}</div>
+  <div class="col-6 col-xl-3">{{ stat('fa-arrow-right-from-bracket', 'Exits today', c.gate.today_out, '', '#fce7f3', '#9d174d') }}</div>
+  <div class="col-6 col-xl-3"><a class="text-decoration-none" href="{{ url_for('complaints.index', hall=c.hall) }}">{{ stat('fa-comment-dots', 'Open complaints', c.complaints.get('pending', 0) + c.complaints.get('in_progress', 0), c.complaints.get('pending', 0) ~ ' pending · ' ~ c.complaints.get('in_progress', 0) ~ ' in process', '#fee2e2', '#b91c1c') }}</a></div>
+  <div class="col-6 col-xl-3"><a class="text-decoration-none" href="{{ url_for('billing.index', hall=c.hall) }}">{{ stat('fa-scale-balanced', 'Meal rate · ' ~ now.strftime('%b'), c.bill.avg_rate|tk, 'avg per meal · cost ' ~ c.bill.cost_total|tk(0), '#dcfce7', '#15803d') }}</a></div>
+  <div class="col-6 col-xl-3"><a class="text-decoration-none" href="{{ url_for('billing.bills', hall=c.hall, show='due') }}">{{ stat('fa-hand-holding-dollar', 'Bill due · ' ~ now.strftime('%b'), c.bill.due_total|tk(0), 'collected ' ~ c.bill.paid_total|tk(0), '#fef3c7', '#b45309') }}</a></div>
+  <div class="col-6 col-xl-3"><a class="text-decoration-none" href="{{ url_for('board.index') }}">{{ stat('fa-bullhorn', 'Notice board', 'Post', 'programs & announcements', '#e6eaf6', '#1a2b5f') }}</a></div>
+</div>
+
+<div class="row g-3 mb-4">
+  <div class="col-xl-8">
+    <div class="card-x h-100">
+      <div class="hd"><i class="fa fa-utensils text-ink-3"></i><h2>Today's meals</h2>
+        <span class="b {{ 'b-navy' if c.today.locked else 'b-warn' }}"><i class="fa {{ 'fa-lock' if c.today.locked else 'fa-lock-open' }}"></i>{{ 'Final' if c.today.locked else 'Open until ' ~ c.today.cutoff.strftime('%I %p') }}</span>
+        <div class="actions"><a href="{{ url_for('meals.overview', hall=c.hall) }}" class="btn btn-sm btn-soft">Details</a></div></div>
+      <div class="bd">
+        {{ meal_tiles(c.today, current_meal) }}
+        <div class="d-flex flex-wrap gap-2 mt-3 small align-items-center">
+          <span class="text-ink-3 fw-semibold me-1">Tomorrow ({{ c.tomorrow.date.strftime('%a') }}):</span>
+          {% for m in c.tomorrow.meals %}<span class="b b-{{ m.key }}">{{ m.emoji }} {{ m.label }} · {{ m.planned }}</span>{% endfor %}
+          <span class="b {{ 'b-navy' if c.tomorrow.locked else 'b-mute' }}"><i class="fa {{ 'fa-lock' if c.tomorrow.locked else 'fa-hourglass-half' }}"></i>{{ 'Final' if c.tomorrow.locked else 'locks ' ~ c.tomorrow.cutoff.strftime('%a %I:%M %p') }}</span>
+        </div>
+        {% if c.sessions %}
+        <div class="d-flex flex-wrap gap-2 mt-2 small">
+          {% for s in c.sessions %}<span class="b {{ 'b-ok' if s.is_open else 'b-mute' }}"><i class="fa {{ 'fa-circle-play' if s.is_open else 'fa-circle-stop' }}"></i>{{ MEALS[s.meal_type].label }} counter {{ 'running' if s.is_open else 'closed' }}</span>{% endfor %}
+        </div>
+        {% endif %}
+      </div>
+    </div>
+  </div>
+  <div class="col-xl-4">
+    <div class="card-x h-100">
+      <div class="hd"><i class="fa fa-chart-column text-ink-3"></i><h2>Gate · last 7 days</h2></div>
+      <div class="bd"><canvas id="chart-{{ c.hall }}" height="190"></canvas></div>
+    </div>
+  </div>
+</div>
+{% endfor %}
+
+{% if no_meal or extra %}
+<div class="card-x mb-4" style="border-color:#fecaca">
+  <div class="hd"><i class="fa fa-user-xmark text-danger"></i><h2>Dining without meal · last 7 days</h2>
+    <div class="actions"><a href="{{ url_for('meals.report') }}" class="btn btn-sm btn-soft">Meal report</a></div></div>
+  <div class="bd flush"><div class="tbl-wrap"><table class="tbl">
+    <thead><tr><th>Student</th><th>Meal</th><th>When</th><th>How it was noticed</th></tr></thead>
+    <tbody>
+    {% for v in no_meal %}
+      <tr><td>{{ person(v.student, (v.student.student.meal_id if v.student.student else '') ~ ' · ' ~ HALLS[v.hall].short, 'av-sm') }}</td>
+        <td><span class="b b-{{ v.meal_type }}">{{ MEALS[v.meal_type].emoji }} {{ MEALS[v.meal_type].label }}</span></td>
+        <td class="text-nowrap">{{ v.seen_at.strftime('%a %d %b, %I:%M %p') }}</td>
+        <td><span class="b b-bad"><i class="fa fa-video"></i>Came to dining, meal OFF</span> <small class="text-ink-3">{{ v.camera or '' }}</small></td></tr>
+    {% endfor %}
+    {% for r in extra %}
+      <tr><td>{{ person(r.student, (r.student.student.meal_id if r.student.student else '') ~ ' · ' ~ HALLS[r.hall].short, 'av-sm') }}</td>
+        <td><span class="b b-{{ r.meal_type }}">{{ MEALS[r.meal_type].emoji }} {{ MEALS[r.meal_type].label }}</span></td>
+        <td class="text-nowrap">{{ r.served_at.strftime('%a %d %b, %I:%M %p') }}</td>
+        <td><span class="b b-warn"><i class="fa fa-bowl-food"></i>Served extra at counter</span> <small class="text-ink-3">{{ r.server.full_name if r.server else '' }}</small></td></tr>
+    {% endfor %}
+    </tbody></table></div></div>
+</div>
+{% endif %}
+
+<div class="card-x">
+  <div class="hd"><i class="fa fa-clock-rotate-left text-ink-3"></i><h2>Recent movements</h2>
+    <div class="actions"><a href="{{ url_for('gate.logs') }}" class="btn btn-sm btn-soft">All logs</a></div></div>
+  <div class="bd flush">
+    {% if recent %}
+    <div class="tbl-wrap"><table class="tbl">
+      <thead><tr><th>Student</th><th>Hall</th><th>Action</th><th>When</th><th>Method</th></tr></thead>
+      <tbody>
+      {% for log in recent %}
+      <tr>
+        <td>{{ person(log.student, log.student.username, 'av-sm') }}</td>
+        <td>{{ hall_badge(log.hall) }}</td>
+        <td>{{ direction(log) }}</td>
+        <td class="text-nowrap">{{ log.timestamp.strftime('%d %b, %I:%M %p') }}</td>
+        <td>{% if log.method == 'manual' %}<span class="b b-warn">Manual</span>{% else %}<span class="b b-ok">Face {{ ((log.confidence or 0)*100)|int }}%</span>{% endif %}</td>
+      </tr>
+      {% endfor %}
+      </tbody>
+    </table></div>
+    {% else %}{{ empty('fa-inbox', 'No movement records yet') }}{% endif %}
+  </div>
+</div>
+{{ food_routine_card(current_user.readable_halls) }}
+{% endblock %}
+
+{% block extra_js %}
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.0/chart.umd.min.js"></script>
+<script>
+{% for c in cards %}
+new Chart(document.getElementById('chart-{{ c.hall }}'), {
+  type: 'bar',
+  data: { labels: {{ c.series|map(attribute='date')|list|tojson }},
+    datasets: [
+      { label: 'Entries', data: {{ c.series|map(attribute='in')|list|tojson }}, backgroundColor: '#22c55e', borderRadius: 5 },
+      { label: 'Exits', data: {{ c.series|map(attribute='out')|list|tojson }}, backgroundColor: '#f43f5e', borderRadius: 5 } ] },
+  options: { plugins: { legend: { position: 'bottom', labels: { boxWidth: 10 } } },
+    scales: { y: { beginAtZero: true, ticks: { precision: 0 } }, x: { grid: { display: false } } } }
+});
+{% endfor %}
+</script>
+{% endblock %}

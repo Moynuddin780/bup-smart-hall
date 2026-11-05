@@ -1,0 +1,37 @@
+# systemd unit for a bare-metal install (Docker is the recommended deployment — see README).
+# Copy to /etc/systemd/system/smarthall.service, then:
+#   sudo systemctl daemon-reload && sudo systemctl enable --now smarthall
+[Unit]
+Description=BUP Smart Hall (C++ server, DeepX NPU face recognition)
+After=network-online.target dxrt.service
+Wants=network-online.target dxrt.service
+
+[Service]
+Type=simple
+User=smarthall
+Group=smarthall
+# video/render: webcam + Intel iGPU (VA-API decoding)
+SupplementaryGroups=video render
+WorkingDirectory=/opt/bup-smart-hall
+EnvironmentFile=-/opt/bup-smart-hall/.env
+Environment=SMARTHALL_HOME=/opt/bup-smart-hall
+Environment=HOST=127.0.0.1
+Environment=PORT=5000
+Environment=DXRT_DYNAMIC_CPU_THREAD=ON
+# set to 1 when nginx serves the site over HTTPS
+Environment=SECURE_COOKIES=0
+ExecStart=/opt/bup-smart-hall/backend/build/smarthall serve
+Restart=always
+RestartSec=3
+TimeoutStopSec=20
+# GStreamer + VA-API + DXRT hold dozens of file descriptors per camera
+LimitNOFILE=65536
+LimitCORE=0
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=full
+ProtectHome=true
+ReadWritePaths=/opt/bup-smart-hall/instance /opt/bup-smart-hall/data
+
+[Install]
+WantedBy=multi-user.target

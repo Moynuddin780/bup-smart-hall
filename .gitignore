@@ -1,0 +1,41 @@
+# runtime data (volumes)
+instance/
+data/faces/
+data/avatars/
+data/exports/
+data/attachments/
+# models are large binaries — distributed separately (see models/README.md)
+models/*.dxnn
+models/buffalo_l/
+# local configuration
+.env
+# C++ build output and locally bootstrapped dependencies
+backend/build*/
+backend/.deps/
+# Docker: host DXRT copied by docker/prepare_vendor.sh
+docker/vendor/
+# Python (tests / legacy reference app)
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# camera notes with addresses and passwords — NEVER commit
+rtsp_url.txt
+.env.*
+!.env.example
+*.pem
+*.key
+*.log
+*.pid
+*.bak*
+
+# DEEPX dx_app sources are licensed to DEEPX customers only — restore them locally
+# (see backend/third_party/dxapp/VENDORED.md); never publish them.
+/backend/third_party/dxapp/*
+!/backend/third_party/dxapp/VENDORED.md
+
+# editors / OS
+.DS_Store
+.idea/
+.vscode/

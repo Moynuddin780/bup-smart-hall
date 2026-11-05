@@ -1,0 +1,37 @@
+{% extends "base.html" %}
+{% from "_macros.html" import meal_tiles, hall_select with context %}
+{% block title %}Meal Counts{% endblock %}
+{% block page_title %}Meal counts{% endblock %}
+{% block page_sub %}Planned (meal ON) vs served, per hall{% endblock %}
+{% block content %}
+<div class="card-x mb-4"><div class="bd">
+  <form class="filters">
+    {{ hall_select('hall', hall_filter) }}
+    <div><label class="form-label">Date</label><input type="date" name="date" value="{{ d.isoformat() }}" class="form-control"></div>
+    <div style="min-width:auto"><button class="btn btn-navy">Show</button></div>
+    <div style="min-width:auto"><a class="btn btn-soft" href="{{ url_for('meals.report', date=d.isoformat(), hall=hall_filter) }}"><i class="fa fa-clipboard-list me-1"></i>Who ate / who didn't</a></div>
+  </form>
+</div></div>
+
+{% for row in data %}
+<div class="hall-head {{ row.hall }}"><span class="chip"><i class="fa {{ HALLS[row.hall].icon }}"></i></span>{{ HALLS[row.hall].name }}
+  <span class="b b-mute ms-2">{{ row.day.students }} students eligible</span></div>
+<div class="card-x mb-3">
+  <div class="hd"><h2>{{ d.strftime('%A, %d %B %Y') }}</h2>
+    <span class="b {{ 'b-navy' if row.day.locked else 'b-warn' }}"><i class="fa {{ 'fa-lock' if row.day.locked else 'fa-lock-open' }}"></i>{{ 'Final' if row.day.locked else 'Open until ' ~ row.day.cutoff.strftime('%d %b %I:%M %p') }}</span></div>
+  <div class="bd">{{ meal_tiles(row.day, current_meal) }}</div>
+</div>
+<div class="card-x mb-4">
+  <div class="hd"><h2>Next 7 days</h2></div>
+  <div class="bd flush"><div class="tbl-wrap"><table class="tbl">
+    <thead><tr><th>Date</th>{% for k, m in MEALS.items() %}<th class="text-center">{{ m.emoji }} {{ m.label }}</th>{% endfor %}<th>Status</th></tr></thead>
+    <tbody>{% for w in row.week %}
+      <tr><td class="fw-semibold">{{ 'Today' if loop.first else w.date.strftime('%a %d %b') }}</td>
+        {% for m in w.meals %}<td class="text-center"><span class="display fw-bold" style="font-size:1.15rem;color:var(--{{ m.key }})">{{ m.planned }}</span>
+          {% if m.served or m.extra %}<small class="text-success ms-1">({{ m.served }}{% if m.extra %}+{{ m.extra }}{% endif %} served)</small>{% endif %}</td>{% endfor %}
+        <td>{% if w.locked %}<span class="b b-navy"><i class="fa fa-lock"></i>Final</span>{% else %}<span class="b b-mute">locks {{ w.cutoff.strftime('%a %I %p') }}</span>{% endif %}</td></tr>
+    {% endfor %}</tbody>
+  </table></div></div>
+</div>
+{% endfor %}
+{% endblock %}

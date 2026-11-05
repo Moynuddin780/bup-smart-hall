@@ -1,0 +1,234 @@
+{% extends "base.html" %}
+{% block title %}{{ MEALS[meal].label }} counter{% endblock %}
+{% block page_title %}{{ MEALS[meal].emoji }} {{ MEALS[meal].label }} counter{% endblock %}
+{% block page_sub %}{{ HALLS[hall].name }} · started {{ sess.started_at.strftime('%I:%M %p') }}{% if sess.starter %} by {{ sess.starter.full_name }}{% endif %}{% endblock %}
+{% block extra_css %}<style>.content{padding-top:18px}</style>{% endblock %}
+{% block content %}
+{% set hq = hall if current_user.role != 'distributor' else None %}
+<div class="serve-top mb-3">
+  <div class="counter c1"><div class="k">Meals ON</div><div class="v" id="k-planned">{{ stats.planned }}</div></div>
+  <div class="counter c2"><div class="k">Served</div><div class="v" id="k-served">{{ stats.served }}</div></div>
+  <div class="counter c3"><div class="k">Remaining</div><div class="v" id="k-remaining">{{ stats.remaining }}</div></div>
+  <div class="counter c4"><div class="k">Extra (meal off)</div><div class="v" id="k-extra">{{ stats.extra }}</div></div>
+</div>
+<div class="bar mb-3" style="height:8px"><span id="k-bar" style="width:{{ [stats.pct,100]|min }}%"></span></div>
+
+<div class="row g-4">
+  <div class="col-xl-8">
+    <div class="serve-search mb-3">
+      <i class="fa fa-magnifying-glass si"></i>
+      <input id="q" class="form-control" placeholder="Meal ID  e.g. {{ HALLS[hall].prefix }}1001" autocomplete="off" autofocus
+             autocapitalize="characters" spellcheck="false" enterkeyhint="go">
+    </div>
+    <div class="small text-ink-3 mb-3 d-flex flex-wrap gap-3">
+      <span><kbd>Enter</kbd> search</span><span><kbd>Enter</kbd> again → mark served</span><span><kbd>Esc</kbd> clear</span>
+      <span>Digits only is fine — <b>{{ HALLS[hall].prefix }}</b> is added automatically. Name or Student ID also work.</span>
+    </div>
+    <div id="result">
+      <div class="card-x"><div class="empty"><i class="fa fa-id-card"></i><div class="fw-semibold">Type a Meal ID to begin</div><small>The student's photo and today's meal status will appear here.</small></div></div>
+    </div>
+  </div>
+
+  <div class="col-xl-4">
+    <div class="card-x">
+      <div class="hd">
+        <div class="seg"><a href="#" class="on" data-tab="recent">Recently served</a><a href="#" data-tab="pending">Not yet served</a></div>
+        <div class="actions"><span class="b b-ok" id="sync"><span class="sdot live" style="width:6px;height:6px"></span>live</span></div>
+      </div>
+      <div class="bd flush" style="max-height:62vh;overflow:auto">
+        <div id="tab-recent"></div>
+        <div id="tab-pending" style="display:none">
+          <div class="p-2 border-bottom"><input id="pf" class="form-control form-control-sm" placeholder="Filter by name / Meal ID / room"></div>
+          <div id="pending-list"></div>
+        </div>
+      </div>
+    </div>
+    <form method="POST" action="{{ url_for('service.end', meal=meal, hall=hq) }}" class="mt-3" data-confirm="Close {{ MEALS[meal].label }} service? Counters stop accepting marks (you can re-open it).">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <div class="d-flex gap-2">
+        <a href="{{ url_for('service.home', hall=hq) }}" class="btn btn-soft flex-fill"><i class="fa fa-arrow-left me-1"></i>Meals</a>
+        <button class="btn btn-outline-danger flex-fill"><i class="fa fa-circle-stop me-1"></i>End service</button>
+      </div>
+    </form>
+  </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+const MEAL = '{{ meal }}', QS = '{{ ('?hall=' ~ hall) if hq else '' }}';
+const U = p => `/serve/${MEAL}${p}${QS ? (p.includes('?') ? '&' + QS.slice(1) : QS) : ''}`;
+const q = document.getElementById('q'), result = document.getElementById('result');
+let current = null, lastQuery = '', busy = false, seen = new Set();
+
+/* audible feedback at a noisy counter */
+let ac;
+function beep(ok) {
+  try {
+    ac = ac || new (window.AudioContext || window.webkitAudioContext)();
+    const o = ac.createOscillator(), g = ac.createGain();
+    o.type = 'sine'; o.frequency.value = ok ? 880 : 220; g.gain.value = .08;
+    o.connect(g); g.connect(ac.destination); o.start(); o.stop(ac.currentTime + (ok ? .12 : .35));
+  } catch (_) {}
+  if (navigator.vibrate) navigator.vibrate(ok ? 40 : [80, 60, 80]);
+}
+
+function setStats(s) {
+  if (!s) return;
+  for (const k of ['planned', 'served', 'remaining', 'extra']) document.getElementById('k-' + k).textContent = s[k];
+  document.getElementById('k-bar').style.width = Math.min(s.pct, 100) + '%';
+}
+
+function card(st) {
+  current = st;
+  const cls = st.served ? 'done' : (st.meal_on ? 'ok' : 'off');
+  const verdict = st.served
+    ? `<i class="fa fa-clock-rotate-left"></i> Already served at ${esc(st.served_at)}${st.served_by ? ' · ' + esc(st.served_by) : ''}`
+    : st.meal_on ? `<i class="fa fa-circle-check"></i> Meal ON — eligible`
+    : (st.dining_enabled ? `<i class="fa fa-circle-xmark"></i> Meal OFF today` : `<i class="fa fa-ban"></i> Dining suspended`);
+  const action = st.served ? `<button class="btn btn-soft btn-serve w-100" onclick="reset()">Next student <kbd>Esc</kbd></button>`
+    : st.meal_on ? `<button class="btn btn-success btn-serve w-100" id="act" onclick="mark(false)"><i class="fa fa-check me-2"></i>Mark served <kbd class="ms-2">Enter</kbd></button>`
+    : `<div class="d-flex gap-2 flex-wrap"><button class="btn btn-soft btn-serve flex-fill" onclick="reset()">Skip</button>
+       <button class="btn btn-outline-danger btn-serve flex-fill" onclick="mark(true)"><i class="fa fa-triangle-exclamation me-2"></i>Serve as extra</button></div>`;
+  result.innerHTML = `
+    <div class="who-card ${cls}">
+      <img class="photo" src="${st.photo}" alt="">
+      <div>
+        <div class="d-flex align-items-center gap-2 mb-1"><span class="meal-id" style="font-size:1rem">${esc(st.meal_id)}</span><span class="b b-mute">Room ${esc(st.room)}</span></div>
+        <div class="nm mb-2">${esc(st.name)}</div>
+        <dl class="facts mb-3"><div><dt>Student ID</dt><dd class="mono">${esc(st.student_id)}</dd></div>
+          <div><dt>Department</dt><dd>${esc(st.department || '—')}${st.batch ? ' · ' + esc(st.batch) : ''}</dd></div></dl>
+        <div class="verdict mb-2">${verdict}</div>
+        ${st.seen_at ? `<div class="small text-ink-3 mb-3"><i class="fa fa-video me-1"></i>Seen by the dining camera at ${esc(st.seen_at)}</div>` : '<div class="mb-3"></div>'}
+        ${action}
+      </div>
+    </div>`;
+}
+
+function pickList(list) {
+  current = null;
+  result.innerHTML = `<div class="card-x"><div class="hd"><h2>${list.length} matches — choose one</h2></div><div class="bd pick-list">` +
+    list.map((s, i) => `<div class="pick" data-i="${i}"><img class="av av-lg" src="${s.photo}" alt="">
+      <div class="min-w-0"><div class="fw-bold">${esc(s.name)}</div><div class="small text-ink-3">${esc(s.meal_id)} · ${esc(s.student_id)} · Room ${esc(s.room)}</div></div>
+      <span class="ms-auto b ${s.served ? 'b-warn' : s.meal_on ? 'b-ok' : 'b-bad'}">${s.served ? 'Served' : s.meal_on ? 'ON' : 'OFF'}</span></div>`).join('') + `</div></div>`;
+  result.querySelectorAll('.pick').forEach(el => el.onclick = () => { card(list[+el.dataset.i]); focusAction(); });
+}
+
+function notFound(text) {
+  current = null; beep(false);
+  result.innerHTML = `<div class="card-x" style="border-color:#fecaca"><div class="empty"><i class="fa fa-user-xmark text-danger" style="opacity:.6"></i>
+    <div class="fw-semibold">No student found for “${esc(text)}”</div><small>Check the Meal ID on the student's card.</small></div></div>`;
+}
+
+function focusAction() { const b = document.getElementById('act'); (b || q).focus(); }
+
+async function lookup(text) {
+  text = text.trim(); if (!text) return;
+  lastQuery = text;
+  const r = await api(U(`/lookup?q=${encodeURIComponent(text)}`));
+  if (text !== lastQuery) return;            // a newer search is in flight
+  if (!r.ok) { toast(r.msg || 'Lookup failed', 'danger'); return; }
+  if (!r.results.length) return notFound(text);
+  if (r.results.length === 1) { card(r.results[0]); if (r.results[0].served) beep(false); }
+  else pickList(r.results);
+}
+
+async function mark(extra) {
+  if (!current || busy) return;
+  if (extra && !confirm(`${current.name}'s meal is OFF. Serve anyway and record as EXTRA?`)) return;
+  busy = true;
+  const r = await api(U('/mark'), { method: 'POST', body: { profile_id: current.id, extra } });
+  busy = false;
+  if (r.stats) setStats(r.stats);
+  if (r.ok) {
+    beep(true); toast(`✓ ${current.name} (${current.meal_id}) served`, 'success', 1800);
+    card(r.student);
+    setTimeout(reset, 900);
+    refreshFeed();
+  } else {
+    beep(false); toast(r.msg || 'Could not mark', 'danger');
+    if (r.student) card(r.student);
+  }
+}
+
+function reset() {
+  current = null; lastQuery = ''; q.value = ''; q.focus();
+  result.innerHTML = `<div class="card-x"><div class="empty"><i class="fa fa-id-card"></i><div class="fw-semibold">Ready for the next student</div><small>Type a Meal ID.</small></div></div>`;
+}
+
+let deb;
+q.addEventListener('input', () => {
+  clearTimeout(deb);
+  const v = q.value.trim();
+  if (v.length >= 3) deb = setTimeout(() => lookup(v), 380);
+});
+q.addEventListener('keydown', e => {
+  if (e.key === 'Enter') {
+    e.preventDefault(); clearTimeout(deb);
+    const v = q.value.trim();
+    if (current && v && v === lastQuery && current.meal_on && !current.served) return mark(false);
+    lookup(v);
+  } else if (e.key === 'Escape') reset();
+});
+document.addEventListener('keydown', e => {
+  if (e.target === q) return;
+  if (e.key === 'Escape') reset();
+  else if (e.key === 'Enter' && current && current.meal_on && !current.served && e.target.id !== 'act' && e.target.tagName !== 'INPUT') { e.preventDefault(); mark(false); }
+});
+
+/* live feed (shared across all counters in this hall) */
+async function refreshFeed() {
+  const r = await api(U('/feed'));
+  const sync = document.getElementById('sync');
+  if (!r.ok) { sync.className = 'b b-bad'; sync.textContent = 'offline'; return; }
+  sync.className = 'b b-ok'; sync.innerHTML = '<span class="sdot live" style="width:6px;height:6px"></span>live';
+  setStats(r.stats);
+  if (!r.open) { toast('This service was closed from another counter.', 'warning', 0); clearInterval(feedTimer); }
+  const box = document.getElementById('tab-recent');
+  box.innerHTML = r.recent.length ? r.recent.map(x => `
+    <div class="feed-item ${seen.size && !seen.has(x.id) ? 'flash' : ''}">
+      <img class="av" src="${x.photo}" alt="">
+      <div class="min-w-0 flex-grow-1"><div class="fw-semibold text-truncate">${esc(x.name)}</div>
+        <div class="small text-ink-3">${esc(x.meal_id)} · ${x.time}${x.by ? ' · ' + esc(x.by) : ''}</div></div>
+      ${x.extra ? '<span class="b b-bad">Extra</span>' : ''}${x.method === 'camera' ? '<span class="b b-mute"><i class="fa fa-video"></i></span>' : ''}
+      ${x.can_undo ? `<button class="btn btn-sm btn-soft" title="Undo" data-undo="${x.id}" data-name="${esc(x.name)}"><i class="fa fa-rotate-left"></i></button>` : ''}
+    </div>`).join('') : '<div class="empty"><i class="fa fa-bowl-food"></i><small>No one served yet.</small></div>';
+  seen = new Set(r.recent.map(x => x.id));
+}
+document.getElementById('tab-recent').addEventListener('click', e => {
+  const b = e.target.closest('[data-undo]'); if (b) undo(b.dataset.undo, b.dataset.name);
+});
+async function undo(id, name) {
+  if (!confirm(`Undo the served mark for ${name}?`)) return;
+  const r = await api(U(`/undo/${id}`), { method: 'POST' });
+  if (r.ok) { setStats(r.stats); toast(`Undone — ${name}`, 'info'); refreshFeed(); } else toast(r.msg, 'danger');
+}
+const feedTimer = setInterval(refreshFeed, 4000); refreshFeed();
+
+/* not-yet-served list */
+let pending = [];
+async function loadPending() {
+  const r = await api(U('/pending')); pending = r.results || []; renderPending();
+}
+function renderPending() {
+  const f = document.getElementById('pf').value.trim().toLowerCase();
+  const list = pending.filter(s => !f || s.name.toLowerCase().includes(f) || s.meal_id.toLowerCase().includes(f) || String(s.room).toLowerCase() === f);
+  document.getElementById('pending-list').innerHTML = list.length ? list.map(s => `
+    <div class="feed-item" style="cursor:pointer" data-mid="${esc(s.meal_id)}"><img class="av" src="${s.photo}" alt="" loading="lazy">
+      <div class="min-w-0"><div class="fw-semibold text-truncate">${esc(s.name)}</div><div class="small text-ink-3">${esc(s.meal_id)} · Room ${esc(s.room)}${s.seen ? ' · 📹 in dining ' + esc(s.seen) : ''}</div></div></div>`).join('')
+    : '<div class="empty"><i class="fa fa-champagne-glasses"></i><small>Everyone with meal ON has been served.</small></div>';
+}
+document.getElementById('pf').addEventListener('input', renderPending);
+document.getElementById('pending-list').addEventListener('click', e => {
+  const it = e.target.closest('[data-mid]'); if (!it) return;
+  q.value = it.dataset.mid; lookup(it.dataset.mid).then(focusAction);
+});
+document.querySelectorAll('[data-tab]').forEach(a => a.addEventListener('click', e => {
+  e.preventDefault();
+  document.querySelectorAll('[data-tab]').forEach(x => x.classList.toggle('on', x === a));
+  document.getElementById('tab-recent').style.display = a.dataset.tab === 'recent' ? '' : 'none';
+  document.getElementById('tab-pending').style.display = a.dataset.tab === 'pending' ? '' : 'none';
+  if (a.dataset.tab === 'pending') loadPending();
+}));
+</script>
+{% endblock %}

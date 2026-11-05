@@ -1,0 +1,59 @@
+{% extends "base.html" %}
+{% from "_macros.html" import empty with context %}
+{% block title %}Face photos · {{ p.name }}{% endblock %}
+{% block page_title %}Face photos{% endblock %}
+{% block page_sub %}{{ p.name }} · {{ p.student_id }} · Meal ID {{ p.meal_id }}{% endblock %}
+{% block content %}
+<div class="row g-4">
+  <div class="col-lg-4">
+    <div class="card-x">
+      <div class="bd">
+        <div class="person mb-3"><img class="av av-lg" src="{{ url_for('main.user_photo', user_id=p.user_id) }}" alt="">
+          <div><div class="nm">{{ p.name }}</div><div class="meta">Room {{ p.room_no or '—' }} · {{ p.department or '' }}</div></div></div>
+        <div class="tip mb-3"><b><i class="fa fa-lightbulb"></i> Photo tips</b>
+          <ul class="mb-0 ps-3 mt-1"><li>Upload <b>5–10</b> clear, front-facing photos</li><li>Good light; vary the angle slightly</li><li>One face per photo · JPG / PNG / WEBP</li></ul></div>
+        <form method="POST" enctype="multipart/form-data">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <div class="drop" data-input="#fi" data-list="#pl" id="dz"><i class="fa fa-cloud-arrow-up fa-2x text-ink-3 mb-2"></i>
+            <div class="fw-semibold">Click or drop photos here</div><small class="text-ink-3">Multiple files supported</small></div>
+          <input type="file" name="photos" id="fi" accept="image/*" multiple hidden>
+          <div id="pl" class="mt-2"></div>
+          <button class="btn btn-navy w-100 mt-3" id="ub" style="display:none"><i class="fa fa-upload me-1"></i>Upload photos</button>
+        </form>
+        <div class="d-grid gap-2 mt-3">
+          <a href="{{ url_for('students.detail', pid=p.id) }}" class="btn btn-soft"><i class="fa fa-user me-1"></i>Student profile</a>
+          <a href="{{ url_for('students.add') }}" class="btn btn-soft"><i class="fa fa-user-plus me-1"></i>Add another student</a>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div class="col-lg-8">
+    <div class="card-x">
+      <div class="hd"><i class="fa fa-images text-ink-3"></i><h2>Uploaded</h2>
+        <span class="b {{ 'b-ok' if photos|length >= 5 else 'b-warn' if photos else 'b-bad' }}">{{ photos|length }}</span>
+        <div class="actions small fw-semibold">
+        {% if photos|length >= 5 %}<span class="text-success"><i class="fa fa-circle-check"></i> Ready for recognition</span>
+        {% else %}<span class="text-warning"><i class="fa fa-triangle-exclamation"></i> Add {{ 5 - photos|length }} more</span>{% endif %}
+        </div></div>
+      <div class="bd">
+        {% if photos %}
+        <div class="photo-grid">
+          {% for f in photos %}
+          <div class="photo-item">
+            <img src="{{ url_for('main.face_photo', profile_id=p.id, filename=f) }}" alt="{{ f }}" loading="lazy">
+            <form method="POST" action="{{ url_for('students.delete_photo', pid=p.id, filename=f) }}" data-confirm="Delete this photo?">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="del" title="Delete"><i class="fa fa-xmark"></i></button></form>
+            <div class="cap">{{ f }}</div>
+          </div>
+          {% endfor %}
+        </div>
+        {% else %}{{ empty('fa-camera', 'No photos yet', 'Upload at least 5 clear face photos for recognition to work.') }}{% endif %}
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}
+{% block extra_js %}
+<script>document.getElementById('dz').addEventListener('files', e => document.getElementById('ub').style.display = e.detail ? 'block' : 'none');
+document.getElementById('fi').addEventListener('change', e => document.getElementById('ub').style.display = e.target.files.length ? 'block' : 'none');</script>
+{% endblock %}

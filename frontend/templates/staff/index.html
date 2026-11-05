@@ -1,0 +1,31 @@
+{% extends "base.html" %}
+{% from "_macros.html" import hall_badge, empty with context %}
+{% block title %}Staff & Users{% endblock %}
+{% block page_title %}Staff & users{% endblock %}
+{% block page_sub %}{{ 'All staff accounts' if current_user.role == 'superadmin' else 'Cooks and meal distributors of ' ~ current_user.hall|hall_name }}{% endblock %}
+{% block content %}
+<div class="d-flex justify-content-end mb-3"><a href="{{ url_for('staff.add') }}" class="btn btn-gold"><i class="fa fa-user-plus me-1"></i>Add account</a></div>
+{% for role, info, users in groups %}
+<div class="card-x mb-3">
+  <div class="hd"><i class="fa {{ info.icon }} text-ink-3"></i><h2>{{ info.label }}s</h2><span class="b b-mute">{{ users|length }}</span>
+    <div class="actions"><a href="{{ url_for('staff.add', role=role) }}" class="btn btn-sm btn-soft"><i class="fa fa-plus"></i></a></div></div>
+  <div class="bd flush">
+    {% if users %}
+    <div class="tbl-wrap"><table class="tbl">
+      <thead><tr><th>Name</th><th>Username</th><th>Hall</th><th>Contact</th><th>Last sign-in</th><th>Status</th><th></th></tr></thead>
+      <tbody>{% for u in users %}
+        <tr><td><div class="person"><img class="av av-sm" src="{{ url_for('main.user_photo', user_id=u.id) }}" alt=""><span class="nm">{{ u.full_name }}</span></div></td>
+          <td class="mono">{{ u.username }}</td><td>{{ hall_badge(u.hall) if u.hall else '—' }}</td>
+          <td class="small">{{ u.email or '' }}{% if u.phone %}<br><span class="text-ink-3">{{ u.phone }}</span>{% endif %}</td>
+          <td class="small text-ink-3">{{ u.last_login|dt('%d %b, %I:%M %p') }}</td>
+          <td>{% if u.is_active %}<span class="b b-ok">Active</span>{% else %}<span class="b b-mute">Disabled</span>{% endif %}</td>
+          <td class="text-end text-nowrap">
+            <a href="{{ url_for('staff.edit', uid=u.id) }}" class="btn btn-sm btn-soft"><i class="fa fa-pen"></i></a>
+            <form method="POST" action="{{ url_for('staff.delete', uid=u.id) }}" class="d-inline" data-confirm="Delete account {{ u.username }}?">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="btn btn-sm btn-soft text-danger"><i class="fa fa-trash"></i></button></form></td></tr>
+      {% endfor %}</tbody></table></div>
+    {% else %}{{ empty(info.icon, 'No ' ~ info.label|lower ~ ' accounts yet') }}{% endif %}
+  </div>
+</div>
+{% endfor %}
+{% endblock %}

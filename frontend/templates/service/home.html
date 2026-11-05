@@ -1,0 +1,56 @@
+{% extends "base.html" %}
+{% block title %}Serve Meals{% endblock %}
+{% block page_title %}Meal counter{% endblock %}
+{% block page_sub %}{{ HALLS[hall].name }} · {{ summary.date.strftime('%A, %d %B') }}{% endblock %}
+{% from "_macros.html" import food_routine_card with context %}
+{% block content %}
+{% set hq = hall if current_user.role != 'distributor' else None %}
+{% if current_user.writable_halls|length > 1 %}
+<div class="seg mb-3">{% for h in current_user.writable_halls %}<a href="{{ url_for('service.home', hall=h) }}" class="{{ 'on' if h==hall }}"><i class="fa {{ HALLS[h].icon }} me-1"></i>{{ HALLS[h].short }}</a>{% endfor %}</div>
+{% endif %}
+
+<div class="tip mb-4"><b><i class="fa fa-circle-info"></i> How it works:</b> when a meal's time comes, tap <b>Start</b>. Then type each student's <b>Meal ID</b>, check the photo, and press <b>Enter</b> to mark served. Counts update live on every counter, the kitchen and the hall office.</div>
+
+<div class="row g-4">
+{% for m in summary.meals %}
+  {% set s = sessions.get(m.key) %}
+  {% set live = s and s.is_open %}
+  {% set ready = serviceable == m.key and not live %}
+  <div class="col-md-4">
+    <div class="launch {{ 'live' if live else 'ready' if ready }}">
+      <div class="d-flex align-items-start">
+        <span class="em">{{ m.emoji }}</span>
+        <span class="ms-auto">
+          {% if live %}<span class="live-pill b-ok"><span class="pulse"></span>Running</span>
+          {% elif s %}<span class="b b-mute"><i class="fa fa-circle-stop"></i>Closed {{ s.ended_at.strftime('%I:%M %p') }}</span>
+          {% elif ready %}<span class="b b-gold"><i class="fa fa-bell"></i>Time to start</span>
+          {% else %}<span class="b b-mute">{{ m.start }} – {{ m.end }}</span>{% endif %}
+        </span>
+      </div>
+      <h3>{{ m.label }}</h3>
+      <div class="small text-ink-3">{{ m.range }}</div>
+      <div class="d-flex gap-3 my-2">
+        <div><div class="display fw-bold" style="font-size:1.8rem;color:var(--{{ m.key }})">{{ m.planned }}</div><div class="small text-ink-3">meals ON</div></div>
+        <div><div class="display fw-bold text-success" style="font-size:1.8rem">{{ m.served }}</div><div class="small text-ink-3">served</div></div>
+        <div><div class="display fw-bold text-warning" style="font-size:1.8rem">{{ m.remaining }}</div><div class="small text-ink-3">remaining</div></div>
+      </div>
+      <div class="bar mb-2"><span style="width:{{ [m.pct,100]|min }}%"></span></div>
+      <div class="mt-auto">
+        {% if live %}
+          <a href="{{ url_for('service.console', meal=m.key, hall=hq) }}" class="btn btn-success w-100 py-2"><i class="fa fa-arrow-right me-1"></i>Open counter</a>
+        {% elif ready or current_user.role != 'distributor' %}
+          <form method="POST" action="{{ url_for('service.start', meal=m.key, hall=hq) }}">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <button class="btn {{ 'btn-gold' if ready else 'btn-soft' }} w-100 py-2"><i class="fa fa-play me-1"></i>{{ 'Re-open' if s else 'Start' }} {{ m.label }}</button>
+          </form>
+          {% if not ready %}<div class="small text-ink-3 mt-1 text-center">Admin override — outside the meal window</div>{% endif %}
+        {% else %}
+          <button class="btn btn-soft w-100 py-2" disabled><i class="fa fa-clock me-1"></i>Opens {{ grace }} min before {{ m.start }}</button>
+        {% endif %}
+      </div>
+    </div>
+  </div>
+{% endfor %}
+</div>
+{{ food_routine_card([hall]) }}
+{% endblock %}

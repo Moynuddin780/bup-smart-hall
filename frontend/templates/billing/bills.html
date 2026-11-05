@@ -1,0 +1,112 @@
+{% extends "base.html" %}
+{% from "_macros.html" import empty, hall_select with context %}
+{% block title %}Meal Bills{% endblock %}
+{% block page_title %}Meal bills{% endblock %}
+{% block page_sub %}{{ HALLS[hall].name }} · {{ data.first.strftime('%B %Y') }} · {{ 'final' if data.closed else 'running — final when the month is closed' }}{% endblock %}
+{% block content %}
+{% set month = data.key %}
+<div class="card-x mb-4"><div class="bd">
+  <form class="filters">
+    <div style="flex:1;min-width:200px"><label class="form-label">Search</label><input name="q" value="{{ q }}" class="form-control" placeholder="Name, Student ID, Meal ID, room"></div>
+    {{ hall_select('hall', hall, None) }}
+    <div><label class="form-label">Month</label><input type="month" name="month" value="{{ month }}" class="form-control"></div>
+    <div><label class="form-label">Show</label><select name="show" class="form-select">
+      <option value="">Everyone</option><option value="due" {{ 'selected' if show=='due' }}>Has due</option><option value="paid" {{ 'selected' if show=='paid' }}>Fully paid</option></select></div>
+    <div style="min-width:auto"><button class="btn btn-navy">Show</button></div>
+    <div style="min-width:auto" class="ms-auto d-flex gap-2">
+      <a class="btn btn-soft" href="{{ url_for('billing.index', hall=hall, month=month) }}"><i class="fa fa-scale-balanced me-1"></i>Rates &amp; bazar</a>
+      <a class="btn btn-soft" href="{{ url_for('billing.bills', hall=hall, month=month, q=q or None, show=show or None, export=1) }}"><i class="fa fa-file-excel me-1"></i>Export to Excel (CSV)</a></div>
+  </form>
+</div></div>
+
+<div class="row g-3 mb-4">
+  <div class="col-6 col-xl-3"><div class="stat"><div class="ic" style="background:#e6eaf6;color:#1a2b5f"><i class="fa fa-file-invoice-dollar"></i></div>
+    <div><div class="lbl">Total billed</div><div class="val" style="color:#1a2b5f">{{ s.billed_total|tk(0) }}</div><div class="sub">{{ s.meals_billed }} meals{% if data.fixed_charge %} + {{ data.fixed_charge|tk(0) }} fixed each{% endif %}</div></div></div></div>
+  <div class="col-6 col-xl-3"><div class="stat"><div class="ic" style="background:#dcfce7;color:#15803d"><i class="fa fa-hand-holding-dollar"></i></div>
+    <div><div class="lbl">Collected</div><div class="val" style="color:#15803d">{{ s.paid_total|tk(0) }}</div><div class="sub">{{ ((s.paid_total / s.billed_total * 100) if s.billed_total else 0)|round|int }}% of billed</div></div></div></div>
+  <div class="col-6 col-xl-3"><div class="stat"><div class="ic" style="background:#fee2e2;color:#b91c1c"><i class="fa fa-triangle-exclamation"></i></div>
+    <div><div class="lbl">Outstanding</div><div class="val" style="color:#b91c1c">{{ s.due_total|tk(0) }}</div><div class="sub">{{ data.rows|selectattr('due', 'gt', 0)|list|length }} student(s) with due</div></div></div></div>
+  <div class="col-6 col-xl-3"><div class="stat"><div class="ic" style="background:#fef3c7;color:#b45309"><i class="fa fa-scale-balanced"></i></div>
+    <div><div class="lbl">Avg meal rate</div><div class="val" style="color:#b45309">{{ s.avg_rate|tk }}</div><div class="sub">cost {{ s.cost_total|tk(0) }}</div></div></div></div>
+</div>
+
+<div class="card-x mb-4"><div class="bd flush">
+  {% if rows %}
+  <div class="tbl-wrap"><table class="tbl sheet">
+    <thead><tr><th>Student</th><th>Meal ID</th><th>Room</th>{% for k, m in MEALS.items() %}<th class="text-end" title="{{ m.label }}">{{ m.emoji }}</th>{% endfor %}
+      <th class="text-end">Meals</th>{% if data.fixed_charge %}<th class="text-end">Meal cost</th><th class="text-end">Fixed</th>{% endif %}<th class="text-end">Bill</th><th class="text-end">Paid</th><th class="text-end">Due</th>{% if can_write %}<th></th>{% endif %}</tr></thead>
+    <tbody>{% for r in rows %}{% set p = r.profile %}
+      <tr>
+        <td><a class="person text-reset text-decoration-none" href="{{ url_for('students.detail', pid=p.id, month=month, _anchor='bill') }}"><img class="av av-sm" loading="lazy" src="{{ url_for('main.user_photo', user_id=p.user_id) }}" alt="">
+          <div class="min-w-0"><div class="nm text-truncate" style="max-width:200px">{{ p.name }}</div><div class="meta">{{ p.student_id }}{% if not p.active %} · inactive{% endif %}</div></div></a></td>
+        <td><span class="meal-id">{{ p.meal_id }}</span></td><td>{{ p.room_no or '—' }}</td>
+        {% for k in MEALS %}<td class="text-end text-ink-2">{{ r.by_meal[k] }}</td>{% endfor %}
+        <td class="text-end fw-semibold">{{ r.meals }}</td>
+        {% if data.fixed_charge %}<td class="text-end">{{ r.meal_amount|tk }}</td><td class="text-end">{{ r.fixed|tk }}</td>{% endif %}
+        <td class="text-end display fw-bold">{{ r.total|tk }}</td>
+        <td class="text-end text-success">{{ r.paid|tk if r.paid else '' }}</td>
+        <td class="text-end">{% if r.due > 0 %}<b class="text-danger">{{ r.due|tk }}</b>{% elif r.total > 0 %}<span class="b b-ok">Paid</span>{% else %}—{% endif %}</td>
+        {% if can_write %}<td class="text-end">{% if r.due > 0 %}<button type="button" class="btn btn-sm btn-soft" data-pay="{{ p.id }}" data-name="{{ p.name }}" data-due="{{ '%.2f'|format(r.due) }}"><i class="fa fa-hand-holding-dollar me-1"></i>Pay</button>{% endif %}</td>{% endif %}
+      </tr>
+    {% endfor %}</tbody>
+    <tfoot><tr class="fw-bold"><td colspan="3" class="p-3">Total ({{ rows|length }})</td>
+      {% for k in MEALS %}<td class="text-end p-3">{{ rows|map(attribute='by_meal')|map(attribute=k)|sum }}</td>{% endfor %}
+      <td class="text-end p-3">{{ rows|sum(attribute='meals') }}</td>
+      {% if data.fixed_charge %}<td class="text-end p-3">{{ rows|sum(attribute='meal_amount')|tk }}</td><td class="text-end p-3">{{ rows|sum(attribute='fixed')|tk }}</td>{% endif %}
+      <td class="text-end p-3">{{ rows|sum(attribute='total')|tk }}</td><td class="text-end p-3">{{ rows|sum(attribute='paid')|tk }}</td>
+      <td class="text-end p-3">{{ rows|selectattr('due', 'gt', 0)|sum(attribute='due')|tk }}</td>{% if can_write %}<td></td>{% endif %}</tr></tfoot>
+  </table></div>
+  {% else %}{{ empty('fa-receipt', 'No students to show') }}{% endif %}
+</div></div>
+
+<div class="card-x">
+  <div class="hd"><i class="fa fa-clock-rotate-left text-ink-3"></i><h2>Recent payments · {{ data.first.strftime('%B') }}</h2></div>
+  <div class="bd flush">
+    {% if payments %}
+    <div class="tbl-wrap"><table class="tbl">
+      <thead><tr><th>When</th><th>Student</th><th class="text-end">Amount</th><th>Method</th><th>Receipt / TrxID</th><th>Received by</th>{% if can_write %}<th></th>{% endif %}</tr></thead>
+      <tbody>{% for pay in payments %}
+        <tr><td class="text-nowrap small">{{ pay.created_at|dt }}</td><td>{{ pay.student.full_name if pay.student else '' }}</td>
+          <td class="text-end fw-semibold">{{ pay.amount|tk }}</td><td>{{ methods.get(pay.method, pay.method) }}</td><td class="mono">{{ pay.reference or '' }}</td>
+          <td class="small text-ink-3">{{ pay.receiver.full_name if pay.receiver else '' }}</td>
+          {% if can_write %}<td class="text-end"><form method="POST" action="{{ url_for('billing.delete_payment', pay_id=pay.id) }}" data-confirm="Remove this payment of {{ pay.amount|tk }}?">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="btn btn-sm btn-soft"><i class="fa fa-trash"></i></button></form></td>{% endif %}</tr>
+      {% endfor %}</tbody>
+    </table></div>
+    {% else %}{{ empty('fa-hand-holding-dollar', 'No payments recorded for this month') }}{% endif %}
+  </div>
+</div>
+
+{% if can_write %}
+<div class="modal fade" id="payModal" tabindex="-1" aria-hidden="true"><div class="modal-dialog modal-dialog-centered"><div class="modal-content" style="border-radius:16px">
+  <form method="POST" action="{{ url_for('billing.add_payment') }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="profile_id" id="pay-pid">
+    <input type="hidden" name="month" value="{{ month }}"><input type="hidden" name="hall" value="{{ hall }}">
+    <div class="modal-header"><h5 class="modal-title display">Record payment · <span id="pay-name"></span></h5><button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button></div>
+    <div class="modal-body row g-3">
+      <div class="col-6"><label class="form-label">Amount (৳)</label><input type="number" step="0.01" min="0.01" name="amount" id="pay-amount" class="form-control" required></div>
+      <div class="col-6"><label class="form-label">Method</label><select name="method" class="form-select">{% for k, v in methods.items() %}<option value="{{ k }}">{{ v }}</option>{% endfor %}</select></div>
+      <div class="col-12"><label class="form-label">Receipt no. / TrxID <span class="text-ink-3 fw-normal">(optional)</span></label><input name="reference" class="form-control" maxlength="60"></div>
+      <div class="col-12 small text-ink-3">The student gets a payment confirmation in their inbox.</div>
+    </div>
+    <div class="modal-footer"><button type="button" class="btn btn-soft" data-bs-dismiss="modal">Cancel</button><button class="btn btn-gold"><i class="fa fa-check me-1"></i>Record</button></div>
+  </form>
+</div></div></div>
+{% endif %}
+{% endblock %}
+
+{% block extra_js %}
+{% if can_write %}
+<script>
+const payModal = new bootstrap.Modal(document.getElementById('payModal'));
+document.addEventListener('click', e => {
+  const b = e.target.closest('[data-pay]'); if (!b) return;
+  document.getElementById('pay-pid').value = b.dataset.pay;
+  document.getElementById('pay-name').textContent = b.dataset.name;
+  document.getElementById('pay-amount').value = b.dataset.due;
+  payModal.show();
+  setTimeout(() => document.getElementById('pay-amount').select(), 300);
+});
+</script>
+{% endif %}
+{% endblock %}

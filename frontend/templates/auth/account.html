@@ -1,0 +1,47 @@
+{% extends "base.html" %}
+{% block title %}My Account{% endblock %}
+{% block page_title %}My Account{% endblock %}
+{% block page_sub %}{{ current_user.role_label }}{% if current_user.hall %} · {{ current_user.hall|hall_name }}{% endif %}{% endblock %}
+{% block content %}
+<div class="profile-hero mb-4">
+  <form method="POST" enctype="multipart/form-data" class="chip-btn">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="action" value="avatar">
+    <img class="av av-xl" src="{{ url_for('main.user_photo', user_id=current_user.id) }}" alt="">
+    <label class="cam-ic" title="Change picture"><i class="fa fa-camera"></i><input type="file" name="avatar" accept="image/*" hidden data-autosubmit></label>
+  </form>
+  <div>
+    <div class="display fw-bold" style="font-size:1.5rem">{{ current_user.full_name }}</div>
+    <div style="opacity:.75">@{{ current_user.username }} · {{ current_user.role_label }}</div>
+    <div class="mt-2 small" style="opacity:.65">Last sign-in: {{ current_user.last_login|dt }}</div>
+  </div>
+</div>
+<div class="row g-4">
+  <div class="col-lg-7">
+    <div class="card-x">
+      <div class="hd"><h2>Contact details</h2></div>
+      <div class="bd">
+        <form method="POST" class="row g-3">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <div class="col-12"><label class="form-label">Full name</label><input name="full_name" class="form-control" value="{{ current_user.full_name }}" required></div>
+          <div class="col-md-6"><label class="form-label">Email</label><input type="email" name="email" class="form-control" value="{{ current_user.email or '' }}"></div>
+          <div class="col-md-6"><label class="form-label">Phone</label><input name="phone" class="form-control" value="{{ current_user.phone or '' }}"></div>
+          <div class="col-12"><button class="btn btn-navy"><i class="fa fa-save me-1"></i> Save</button></div>
+        </form>
+      </div>
+    </div>
+  </div>
+  <div class="col-lg-5">
+    <div class="card-x">
+      <div class="hd"><h2>Security</h2></div>
+      <div class="bd d-flex flex-column gap-2">
+        <a href="{{ url_for('auth.change_password') }}" class="btn btn-soft text-start"><i class="fa fa-key me-2"></i>Change password</a>
+        {% if current_user.avatar %}
+        <form method="POST"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="action" value="remove_avatar">
+          <button class="btn btn-soft w-100 text-start"><i class="fa fa-image me-2"></i>Remove profile picture</button></form>
+        {% endif %}
+        <a href="{{ url_for('auth.logout') }}" class="btn btn-soft text-start text-danger"><i class="fa fa-right-from-bracket me-2"></i>Sign out</a>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}

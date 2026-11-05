@@ -1,0 +1,63 @@
+{% extends "base.html" %}
+{% from "_macros.html" import stat, empty, hall_select with context %}
+{% block title %}Meal Report{% endblock %}
+{% block page_title %}Meal attendance report{% endblock %}
+{% block page_sub %}{{ HALLS[hall].name }} · {{ MEALS[meal].label }} · {{ d.strftime('%A, %d %B %Y') }}{% endblock %}
+{% block content %}
+<div class="card-x mb-4"><div class="bd">
+  <form class="filters">
+    {{ hall_select('hall', hall, None) }}
+    <div><label class="form-label">Date</label><input type="date" name="date" value="{{ d.isoformat() }}" class="form-control"></div>
+    <div><label class="form-label">Meal</label><select name="meal" class="form-select">
+      {% for k, m in MEALS.items() %}<option value="{{ k }}" {{ 'selected' if k==meal }}>{{ m.emoji }} {{ m.label }}</option>{% endfor %}</select></div>
+    <div style="min-width:auto"><button class="btn btn-navy">Show</button></div>
+    <div style="min-width:auto"><a class="btn btn-soft" href="{{ url_for('meals.report_export', hall=hall, date=d.isoformat(), meal=meal) }}"><i class="fa fa-file-csv me-1"></i>Export CSV</a></div>
+  </form>
+  <div class="small text-ink-3 mt-2"><i class="fa fa-circle-info"></i> <b>Counter</b> = marked served by a meal distributor. <b>Camera</b> = face recognised by a dining-hall camera during the meal window. Either one counts as “came”.</div>
+</div></div>
+
+<div class="row g-3 mb-4">
+  <div class="col-6 col-xl-2">{{ stat('fa-utensils', 'Meals ON', stats.planned, 'planned', '#e6eaf6', '#1a2b5f') }}</div>
+  <div class="col-6 col-xl-2">{{ stat('fa-person-walking-arrow-right', 'Came', stats.came, 'meal ON & came', '#dcfce7', '#15803d') }}</div>
+  <div class="col-6 col-xl-2">{{ stat('fa-bowl-food', 'Served', stats.served, 'at the counter', '#e0f2fe', '#0369a1') }}</div>
+  <div class="col-6 col-xl-2">{{ stat('fa-video', 'Seen', stats.seen, 'by dining camera', '#ede9fe', '#5b21b6') }}</div>
+  <div class="col-6 col-xl-2">{{ stat('fa-user-xmark', 'No-meal visits', stats.no_meal, 'came with meal OFF', '#fee2e2', '#b91c1c') }}</div>
+  <div class="col-6 col-xl-2">{{ stat('fa-user-clock', 'Did not come', stats.absent, 'meal ON, absent', '#fef3c7', '#b45309') }}</div>
+</div>
+
+{% for key, title, icon, color in categories %}
+{% set rows = groups[key] %}
+{% if rows %}
+<div class="card-x mb-3" {% if key == 'no_meal' %}style="border-color:#fecaca"{% endif %}>
+  <div class="hd"><i class="fa {{ icon }}" style="color:{{ color }}"></i><h2>{{ title }} <span class="text-ink-3 fw-normal">({{ rows|length }})</span></h2></div>
+  <div class="bd flush"><div class="tbl-wrap" style="max-height:460px"><table class="tbl">
+    <thead><tr><th>Student</th><th>Meal ID</th><th>Room</th><th>Meal</th><th>Dining camera</th><th>Counter</th>{% if can_write and key in ('came','absent','no_meal','off') %}<th></th>{% endif %}</tr></thead>
+    <tbody>{% for row in rows %}{% set p = row.p %}{% set r = row.record %}{% set v = row.visit %}
+      <tr>
+        <td><div class="person"><img class="av av-sm" loading="lazy" src="{{ url_for('main.user_photo', user_id=p.user_id) }}" alt=""><div><div class="nm">{{ p.name }}</div><div class="meta">{{ p.student_id }}</div></div></div></td>
+        <td><span class="meal-id">{{ p.meal_id }}</span></td><td>{{ p.room_no or '—' }}</td>
+        <td>{% if row.on %}<span class="b b-ok">ON</span>{% else %}<span class="b b-mute">OFF</span>{% endif %}</td>
+        <td>{% if v %}<span class="b {{ 'b-bad' if not v.entitled else 'b-navy' }}"><i class="fa fa-video"></i>{{ v.seen_at.strftime('%I:%M %p') }}</span>
+              <small class="text-ink-3 d-block">{{ v.camera or '' }}{% if v.confidence %} · {{ (v.confidence*100)|int }}%{% endif %}</small>
+            {% else %}<span class="text-ink-3">—</span>{% endif %}</td>
+        <td>{% if r %}<span class="b {{ 'b-bad' if not r.entitled else 'b-ok' }}"><i class="fa {{ 'fa-pen' if r.method=='manual' else 'fa-bowl-food' }}"></i>{{ r.served_at.strftime('%I:%M %p') }}</span>
+              {% if r.status=='took_away' %}<span class="b b-warn">outside window</span>{% endif %}
+              <small class="text-ink-3 d-block">{{ r.server.full_name if r.server else r.method|title }}</small>
+            {% else %}<span class="text-ink-3">—</span>{% endif %}</td>
+        {% if can_write and key in ('came','absent','no_meal','off') %}
+        <td class="text-end text-nowrap">
+          <form method="POST" action="{{ url_for('meals.manual_mark', hall=hall) }}" data-confirm="Record {{ MEALS[meal].label }} for {{ p.name }}{{ ' as EXTRA (meal was OFF)' if not row.on }}?">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <input type="hidden" name="profile_id" value="{{ p.id }}">
+            <input type="hidden" name="date" value="{{ d.isoformat() }}"><input type="hidden" name="meal" value="{{ meal }}">
+            {% if not row.on %}<input type="hidden" name="extra" value="1">{% endif %}
+            <button class="btn btn-sm btn-soft" title="Record by hand"><i class="fa fa-pen me-1"></i>{{ 'Mark served' if row.on else 'Mark extra' }}</button>
+          </form>
+        </td>{% endif %}
+      </tr>
+    {% endfor %}</tbody></table></div></div>
+</div>
+{% endif %}
+{% endfor %}
+{% if not groups.values()|map('length')|sum %}<div class="card-x">{{ empty('fa-users-slash', 'No active students in this hall') }}</div>{% endif %}
+{% endblock %}

@@ -1,0 +1,146 @@
+{% extends "base.html" %}
+{% block title %}{{ HALLS[hall].short }} Gate{% endblock %}
+{% block page_title %}{{ HALLS[hall].name }} · Gate control{% endblock %}
+{% block page_sub %}Face recognition entry/exit · every recognised student is saved instantly{% endblock %}
+{% block content %}
+{% if not engine.available %}
+<div class="alert alert-warning" style="border-radius:12px"><i class="fa fa-triangle-exclamation"></i> Face engine not available{% if engine.error %} ({{ engine.error }}){% endif %} — cameras will stream but nobody can be recognised. Manual logging below still works.</div>
+{% endif %}
+<div class="row g-4">
+  {% for dir, title, icon, color, url in [('in','Entry camera','fa-arrow-right-to-bracket','#15803d',cam_in),('out','Exit camera','fa-arrow-right-from-bracket','#dc2626',cam_out)] %}
+  <div class="col-lg-6">
+    <div class="card-x">
+      <div class="hd"><i class="fa {{ icon }}" style="color:{{ color }}"></i><h2>{{ title }}</h2>
+        <span class="b b-gold" id="auto-{{ dir }}" style="display:none"><i class="fa fa-infinity"></i>Always on</span>
+        <div class="actions"><span class="cam-status"><span class="sdot" id="dot-{{ dir }}"></span><span id="st-{{ dir }}">Stopped</span></span></div></div>
+      <div class="bd">
+        <div class="cam mb-2">
+          <img id="feed-{{ dir }}" alt="" style="display:none">
+          <div class="ov" id="ov-{{ dir }}"><i class="fa fa-video fa-2x"></i><span>Camera not started</span>
+            <small class="mono" style="font-size:.68rem">{{ url[:70] }}</small></div>
+        </div>
+        <div class="d-flex flex-wrap gap-2 small text-ink-3 mb-2" id="meta-{{ dir }}"></div>
+        <div class="err-banner mb-2" id="err-{{ dir }}"></div>
+        <div class="d-flex gap-2 mb-3">
+          <button class="btn btn-success flex-fill py-2" id="start-{{ dir }}" onclick="startCam('{{ dir }}')"><i class="fa fa-play me-1"></i>Start</button>
+          <button class="btn btn-danger flex-fill py-2" id="stop-{{ dir }}" onclick="stopCam('{{ dir }}')" disabled><i class="fa fa-stop me-1"></i>Stop</button>
+        </div>
+        <div class="d-flex align-items-center mb-2"><b class="small">Recognised</b><span class="b b-mute ms-2" id="cnt-{{ dir }}">0 saved</span></div>
+        <div class="det-list" id="det-{{ dir }}"><div class="text-center text-ink-3 small py-3">Waiting for students…</div></div>
+      </div>
+    </div>
+  </div>
+  {% endfor %}
+</div>
+
+<div class="card-x mt-4">
+  <div class="hd"><i class="fa fa-pen-to-square text-warning"></i><h2>Manual entry / exit</h2></div>
+  <div class="bd">
+    <div class="row g-3 align-items-end">
+      <div class="col-md-6 position-relative">
+        <label class="form-label">Search student (name, Student ID or Meal ID)</label>
+        <input class="form-control" id="ms" placeholder="Type at least 2 characters…" autocomplete="off">
+        <div class="list-group position-absolute w-100 shadow" id="dd" style="z-index:30;max-height:240px;overflow:auto;display:none"></div>
+      </div>
+      <div class="col-md-3"><label class="form-label">Selected</label><input class="form-control mono" id="sid" readonly placeholder="Student ID"></div>
+      <div class="col-md-3 d-flex gap-2">
+        <button class="btn btn-success flex-fill" onclick="manual('in')"><i class="fa fa-arrow-right-to-bracket"></i> IN</button>
+        <button class="btn btn-danger flex-fill" onclick="manual('out')"><i class="fa fa-arrow-right-from-bracket"></i> OUT</button>
+      </div>
+    </div>
+  </div>
+</div>
+<div class="small text-ink-3 mt-3"><i class="fa fa-circle-info"></i> A student must be recognised in 2 frames to be logged (prevents false matches). Someone who stays out of view for {{ 90 }} s and comes back is logged again. Turn on <b>Always on</b> in <a href="{{ url_for('cameras.config') }}">Camera Config</a> to run the gate 24/7 — it restarts by itself after power or network cuts.</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+const BASE = '/gate/{{ hall }}';
+const polls = {}; const $ = id => document.getElementById(id);
+const STATE_TXT = { live: 'LIVE', connecting: 'Connecting…', loading: 'Loading faces…', reconnecting: 'Reconnecting…', error: 'Error', stopped: 'Stopped' };
+const DOT = { live: 'live', connecting: 'connecting', loading: 'connecting', reconnecting: 'connecting', error: 'error', stopped: '' };
+const KIND = { ok: 'b-ok', bad: 'b-bad', warn: 'b-warn', muted: 'b-mute' };
+
+function setState(dir, st) { $('dot-' + dir).className = 'sdot ' + (DOT[st] || ''); $('st-' + dir).textContent = STATE_TXT[st] || st; }
+function feed(dir, on) {
+  const f = $('feed-' + dir);
+  if (on) { if (!f.getAttribute('src')) f.src = `${BASE}/feed/${dir}?t=${Date.now()}`; f.style.display = 'block'; $('ov-' + dir).classList.add('hidden'); }
+  else { f.removeAttribute('src'); f.style.display = 'none'; $('ov-' + dir).classList.remove('hidden'); }
+}
+function err(dir, msg, warn) {
+  const e = $('err-' + dir); e.innerHTML = msg ? `<i class="fa fa-triangle-exclamation"></i> ${esc(msg)}` : ''; e.style.display = msg ? 'block' : 'none';
+  e.style.background = warn ? '#fffbeb' : ''; e.style.color = warn ? '#92400e' : ''; e.style.borderColor = warn ? '#fde68a' : '';
+}
+function buttons(dir, running) { $('start-' + dir).disabled = running; $('stop-' + dir).disabled = !running; }
+
+async function startCam(dir) {
+  buttons(dir, true); setState(dir, 'connecting'); err(dir, '');
+  const r = await api(`${BASE}/start/${dir}`, { method: 'POST' });
+  if (r._status >= 400) { err(dir, r.msg || 'Could not start'); setState(dir, 'error'); buttons(dir, false); return; }
+  feed(dir, true); watch(dir);
+}
+
+async function stopCam(dir) {
+  const auto = $('auto-' + dir).style.display !== 'none';
+  if (!confirm(auto ? 'This camera is set to “Always on”. Stopping it also turns that off. Continue?'
+                    : `Stop the ${dir === 'in' ? 'entry' : 'exit'} camera? (Everything recognised is already saved.)`)) return;
+  clearInterval(polls[dir]);
+  const r = await api(`${BASE}/stop/${dir}`, { method: 'POST' });
+  feed(dir, false); setState(dir, 'stopped'); buttons(dir, false); $('auto-' + dir).style.display = 'none'; $('meta-' + dir).innerHTML = '';
+  toast(`Camera stopped — ${r.saved || 0} ${dir === 'in' ? 'entry' : 'exit'} record(s) were saved this session.`, 'info');
+}
+
+function watch(dir) { clearInterval(polls[dir]); polls[dir] = setInterval(() => poll(dir), 1500); poll(dir); }
+async function poll(dir) {
+  const d = await api(`${BASE}/detections/${dir}`);
+  $('auto-' + dir).style.display = d.always_on ? '' : 'none';
+  setState(dir, d.state);
+  if (d.state === 'stopped') { clearInterval(polls[dir]); feed(dir, false); buttons(dir, false); return; }
+  if (d.state === 'error') {
+    err(dir, d.error); buttons(dir, false); clearInterval(polls[dir]);
+    if (d.always_on) setTimeout(() => watch(dir), 10000); else feed(dir, false);   // supervisor will retry
+    return;
+  }
+  buttons(dir, true); feed(dir, true);
+  err(dir, d.state === 'reconnecting' ? d.error : d.warning, d.state !== 'reconnecting' && !!d.warning);
+  $('meta-' + dir).innerHTML = [d.source && `📡 ${esc(d.source)}`, d.info && esc(d.info), `${d.gallery} faces loaded`,
+    d.state === 'live' && `${d.fps} fps`].filter(Boolean).map(x => `<span>${x}</span>`).join('<span>·</span>');
+  $('cnt-' + dir).textContent = `${d.saved} saved`;
+  const list = d.detections || [];
+  if (list.length) $('det-' + dir).innerHTML = list.map(x => `
+    <div class="det"><i class="fa fa-circle-check text-success"></i>
+      <div class="flex-grow-1 min-w-0"><div class="fw-semibold text-truncate">${esc(x.name)}</div><div class="small text-ink-3">${esc(x.student_id)} · ${x.time} · ${Math.round(x.confidence * 100)}%</div></div>
+      <span class="b ${KIND[x.kind] || 'b-mute'}">${esc(x.result)}</span></div>`).join('');
+}
+
+// resume if a camera is already running / always on (e.g. after a page refresh)
+['in', 'out'].forEach(async dir => { const d = await api(`${BASE}/detections/${dir}`); if (d.running || d.always_on || d.state === 'error') watch(dir); });
+
+// manual log
+let timer;
+$('ms').addEventListener('input', () => {
+  clearTimeout(timer);
+  timer = setTimeout(async () => {
+    const q = $('ms').value.trim(), dd = $('dd');
+    if (q.length < 2) { dd.style.display = 'none'; return; }
+    const list = await api(`/api/students/search?hall={{ hall }}&q=${encodeURIComponent(q)}`);
+    if (!Array.isArray(list) || !list.length) { dd.style.display = 'none'; return; }
+    dd.innerHTML = list.map(s => `<button type="button" class="list-group-item list-group-item-action small" data-sid="${esc(s.student_id)}" data-name="${esc(s.name)}">
+      <b>${esc(s.name)}</b> <span class="text-ink-3">${esc(s.student_id)} · ${esc(s.meal_id)} · Room ${esc(s.room_no || '?')}</span></button>`).join('');
+    dd.style.display = 'block';
+  }, 250);
+});
+$('dd').addEventListener('click', e => {
+  const b = e.target.closest('[data-sid]'); if (!b) return;
+  $('ms').value = b.dataset.name; $('sid').value = b.dataset.sid; $('dd').style.display = 'none';
+});
+document.addEventListener('click', e => { if (!e.target.closest('#ms') && !e.target.closest('#dd')) $('dd').style.display = 'none'; });
+async function manual(direction) {
+  const sid = $('sid').value.trim();
+  if (!sid) { toast('Select a student first.', 'warning'); return; }
+  const r = await api(`${BASE}/manual`, { method: 'POST', body: { student_id: sid, direction } });
+  if (r.status === 'ok') { toast(`${r.name} marked ${direction.toUpperCase()}.`, 'success'); $('ms').value = ''; $('sid').value = ''; }
+  else toast(r.msg || 'Failed', 'danger');
+}
+</script>
+{% endblock %}

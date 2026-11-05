@@ -1,0 +1,52 @@
+{% extends "base.html" %}
+{% block title %}System Settings{% endblock %}
+{% block page_title %}System settings{% endblock %}
+{% block page_sub %}Meal windows, change deadline and curfew — e.g. switch to a Ramadan schedule here{% endblock %}
+{% block content %}
+<div class="row g-4">
+  <div class="col-xl-8">
+    <form method="POST" class="card-x">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <div class="hd"><i class="fa fa-clock text-ink-3"></i><h2>Dining hours</h2></div>
+      <div class="bd">
+        {% for s in schedule %}
+        <div class="row g-2 align-items-end mb-2">
+          <div class="col-sm-4 fw-semibold pb-2">{{ s.emoji }} {{ s.label }}</div>
+          <div class="col-6 col-sm-4"><label class="form-label">Starts</label><input type="time" name="{{ s.key }}_start" value="{{ s.start }}" class="form-control" required></div>
+          <div class="col-6 col-sm-4"><label class="form-label">Ends</label><input type="time" name="{{ s.key }}_end" value="{{ s.end }}" class="form-control" required></div>
+        </div>
+        {% endfor %}
+        <hr>
+        <div class="row g-3">
+          <div class="col-md-4"><label class="form-label">Meal change deadline</label>
+            <select name="cutoff_hour" class="form-select">{% for h in range(0, 8) %}<option value="{{ h }}" {{ 'selected' if h==cutoff }}>{{ '%02d'|format(h) }}:00 AM</option>{% endfor %}</select>
+            <div class="form-text">A day's meals lock at this time that same night.</div></div>
+          <div class="col-md-4"><label class="form-label">Counter grace (minutes)</label>
+            <input type="number" name="service_grace_min" value="{{ grace }}" min="0" max="120" class="form-control">
+            <div class="form-text">Distributors may open a meal this early/late.</div></div>
+          <div class="col-md-4"><label class="form-label">Gate curfew hour</label>
+            <select name="late_hour" class="form-select">{% for h in range(18, 24) %}<option value="{{ h }}" {{ 'selected' if h==late }}>{{ '%02d'|format(h) }}:00</option>{% endfor %}</select>
+            <div class="form-text">Movements after this (until 05:00) raise alerts.</div></div>
+        </div>
+      </div>
+      <div class="hd" style="border-top:1px solid var(--line);border-bottom:0">
+        <button class="btn btn-navy"><i class="fa fa-save me-1"></i>Save settings</button>
+        <button class="btn btn-soft" name="action" value="reset" formnovalidate onclick="return confirm('Restore default times (8–10, 1–3, 8–10; deadline 2 AM)?')">Restore defaults</button>
+      </div>
+    </form>
+  </div>
+  <div class="col-xl-4">
+    <div class="card-x"><div class="hd"><i class="fa fa-server text-ink-3"></i><h2>System status</h2></div><div class="bd">
+      <dl class="kv" style="grid-template-columns:130px 1fr">
+        <dt>Face engine</dt><dd>{% if engine.available %}<span class="b b-ok">{{ 'DeepX NPU' if engine.npu else 'CPU' }}</span>{% else %}<span class="b b-bad">Not available</span>{% endif %}{% if engine.loaded %} <span class="b b-mute">loaded</span>{% endif %}</dd>
+        <dt>Compute</dt><dd>{{ engine.gpu }}</dd>
+        {% if engine.model %}<dt>Models</dt><dd class="small">{{ engine.model }}</dd>{% endif %}
+        <dt>Match threshold</dt><dd>{{ threshold }}</dd>
+        <dt>Video (GStreamer)</dt><dd>{% if ffmpeg %}<span class="b b-ok">found</span>{% else %}<span class="b b-warn">missing</span>{% endif %}</dd>
+        <dt>Cameras running</dt><dd>{{ running|join(', ') or 'none' }}</dd>
+        {% if engine.error %}<dt>Engine error</dt><dd class="small text-danger">{{ engine.error }}</dd>{% endif %}
+      </dl>
+    </div></div>
+  </div>
+</div>
+{% endblock %}

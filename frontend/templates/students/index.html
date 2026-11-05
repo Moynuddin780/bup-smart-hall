@@ -1,0 +1,61 @@
+{% extends "base.html" %}
+{% from "_macros.html" import hall_badge, empty, hall_select with context %}
+{% block title %}Students{% endblock %}
+{% block page_title %}Student Directory{% endblock %}
+{% block page_sub %}{{ students|length }} student(s){% endblock %}
+{% block content %}
+<div class="card-x mb-3">
+  <div class="bd">
+    <form class="filters" method="GET">
+      <div style="flex:1;min-width:220px"><label class="form-label">Search</label>
+        <input name="q" value="{{ q }}" class="form-control" placeholder="Name, Student ID, Meal ID, department, room…"></div>
+      {{ hall_select('hall', hall_filter) }}
+      <div><label class="form-label">Show</label>
+        <select name="status" class="form-select">
+          <option value="">All</option><option value="active" {{ 'selected' if status=='active' }}>Active</option>
+          <option value="inactive" {{ 'selected' if status=='inactive' }}>Inactive</option>
+          <option value="nophotos" {{ 'selected' if status=='nophotos' }}>No face photos</option>
+        </select></div>
+      <div style="min-width:auto"><button class="btn btn-navy"><i class="fa fa-search"></i> Search</button></div>
+      {% if current_user.writable_halls %}
+      <div style="min-width:auto" class="ms-auto"><a href="{{ url_for('students.add') }}" class="btn btn-gold"><i class="fa fa-user-plus me-1"></i>Add student</a></div>
+      {% endif %}
+    </form>
+  </div>
+</div>
+
+<div class="card-x">
+  <div class="bd flush">
+  {% if students %}
+  <div class="tbl-wrap"><table class="tbl">
+    <thead><tr><th>Student</th><th>Meal ID</th><th>Hall · Room</th><th>Faculty / Dept</th><th>Face photos</th><th>Status</th><th class="text-end">Actions</th></tr></thead>
+    <tbody>
+    {% for s in students %}
+    <tr>
+      <td><a href="{{ url_for('students.detail', pid=s.id) }}" class="person text-decoration-none text-reset">
+        <img class="av" loading="lazy" src="{{ url_for('main.user_photo', user_id=s.user_id) }}" alt="">
+        <span class="min-w-0"><span class="nm d-block">{{ s.name }}</span><span class="meta">{{ s.student_id }} · Batch {{ s.batch or '—' }}</span></span></a></td>
+      <td><span class="meal-id">{{ s.meal_id }}</span>{% if not s.meal_enabled %} <span class="b b-bad" title="Dining suspended">Off</span>{% endif %}</td>
+      <td>{{ hall_badge(s.hall) }} <span class="b b-mute">{{ s.room_no or '—' }}</span></td>
+      <td class="small"><div>{{ (s.faculty or '—')|replace('Faculty of ', '') }}</div><div class="text-ink-3">{{ s.department or '' }}</div></td>
+      <td>{% set c = s.face_count or 0 %}<span class="b {{ 'b-ok' if c >= 5 else 'b-warn' if c > 0 else 'b-bad' }}"><i class="fa fa-image"></i>{{ c }}</span></td>
+      <td>
+        {% if not s.active %}<span class="b b-mute">Inactive</span>
+        {% elif s.user_id in inside %}<span class="b b-in"><i class="fa fa-house"></i>Inside</span>
+        {% else %}<span class="b b-navy">Active</span>{% endif %}
+      </td>
+      <td class="text-end text-nowrap">
+        <a href="{{ url_for('students.detail', pid=s.id) }}" class="btn btn-sm btn-soft" title="Profile"><i class="fa fa-eye"></i></a>
+        {% if current_user.can_write_hall(s.hall) %}
+        <a href="{{ url_for('students.photos', pid=s.id) }}" class="btn btn-sm btn-soft" title="Face photos"><i class="fa fa-camera"></i></a>
+        <a href="{{ url_for('students.edit', pid=s.id) }}" class="btn btn-sm btn-soft" title="Edit"><i class="fa fa-pen"></i></a>
+        {% endif %}
+      </td>
+    </tr>
+    {% endfor %}
+    </tbody>
+  </table></div>
+  {% else %}{{ empty('fa-users', 'No students found', 'Try a different search or add a student.') }}{% endif %}
+  </div>
+</div>
+{% endblock %}

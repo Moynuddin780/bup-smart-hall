@@ -1,0 +1,84 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#0b1838">
+<title>Sign in · BUP Smart Hall</title>
+<link rel="icon" href="{{ url_for('static', filename='img/bup_logo.png') }}">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
+<link href="https://cdnjs.cloudflare.com/ajax/libs/bootstrap/5.3.2/css/bootstrap.min.css" rel="stylesheet">
+<link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.0/css/all.min.css" rel="stylesheet">
+<link href="{{ url_for('static', filename='css/app.css') }}?v=1" rel="stylesheet">
+</head>
+<body>
+<div class="login-wrap">
+  <div class="login-card">
+    <div class="login-left">
+      <div class="d-flex align-items-center gap-3" style="position:relative;z-index:1">
+        <img src="{{ url_for('static', filename='img/bup_logo.png') }}" alt="BUP" style="width:58px;height:58px;background:#fff;border-radius:14px;padding:4px">
+        <div><h1>BUP Smart Hall</h1><div style="opacity:.65;font-size:.82rem">Bangladesh University of Professionals</div></div>
+      </div>
+      <p style="opacity:.8;line-height:1.65;margin:0;position:relative;z-index:1">One system for residential halls — face-recognition gate tracking, meal planning and the dining counter, working together.</p>
+      <div class="d-flex flex-column gap-3" style="position:relative;z-index:1">
+        <div class="feat"><i class="fa fa-door-open"></i><div><b class="text-white">Smart Gate</b><br>Entry &amp; exit recorded by camera — no paper register.</div></div>
+        <div class="feat"><i class="fa fa-calendar-check"></i><div><b class="text-white">Meal ON / OFF</b><br>Students plan tomorrow's breakfast, lunch &amp; dinner before 2 AM.</div></div>
+        <div class="feat"><i class="fa fa-bowl-food"></i><div><b class="text-white">Meal Counter</b><br>Type a Meal ID, see the student's photo, tap served.</div></div>
+        <div class="feat"><i class="fa fa-kitchen-set"></i><div><b class="text-white">Kitchen Board</b><br>Cooks know exactly how many meals to prepare.</div></div>
+      </div>
+      <div class="d-flex gap-2 mt-auto" style="position:relative;z-index:1">
+        <span class="b" style="background:rgba(255,255,255,.12);color:#cfe2ff"><i class="fa fa-mars"></i> Male Hall</span>
+        <span class="b" style="background:rgba(255,255,255,.12);color:#ffd1e6"><i class="fa fa-venus"></i> Female Hall</span>
+      </div>
+    </div>
+
+    <div class="login-right">
+      <h2 class="display fw-bold mb-1" style="color:var(--navy-700);font-size:1.6rem">Welcome back</h2>
+      <p class="text-ink-3 mb-4" style="font-size:.9rem">Sign in with your username, Student ID or Meal ID.</p>
+
+      {% with msgs = get_flashed_messages(with_categories=true) %}
+        {% for cat, msg in msgs %}
+        <div class="alert alert-{{ 'danger' if cat=='danger' else 'warning' if cat=='warning' else 'success' if cat=='success' else 'info' }} py-2" style="border-radius:10px;font-size:.88rem">{{ msg }}</div>
+        {% endfor %}
+      {% endwith %}
+
+      <form method="POST" autocomplete="on">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <div class="mb-3">
+          <label class="form-label">Username / Student ID</label>
+          <div class="input-group">
+            <span class="input-group-text bg-white"><i class="fa fa-user text-ink-3"></i></span>
+            <input type="text" name="username" class="form-control" placeholder="e.g. 2154901129" required autofocus autocapitalize="none">
+          </div>
+        </div>
+        <div class="mb-3">
+          <label class="form-label">Password</label>
+          <div class="input-group">
+            <span class="input-group-text bg-white"><i class="fa fa-key text-ink-3"></i></span>
+            <input type="password" name="password" id="pw" class="form-control" placeholder="••••••••" required>
+            <button type="button" class="input-group-text bg-white" onclick="const p=document.getElementById('pw');p.type=p.type==='password'?'text':'password';this.firstElementChild.classList.toggle('fa-eye-slash')" aria-label="Show password"><i class="fa fa-eye"></i></button>
+          </div>
+        </div>
+        <div class="form-check mb-4">
+          <input class="form-check-input" type="checkbox" name="remember" id="rem">
+          <label class="form-check-label small" for="rem">Keep me signed in on this device</label>
+        </div>
+        <button class="btn btn-navy w-100 py-2" style="font-size:1rem"><i class="fa fa-right-to-bracket me-1"></i> Sign in</button>
+      </form>
+
+      <details class="mt-4 small text-ink-3">
+        <summary style="cursor:pointer">Default demo accounts</summary>
+        <table class="table table-sm mt-2 mb-0" style="font-size:.78rem">
+          <tr><td>Super Admin</td><td><code>superadmin</code> / <code>hallguard@2024</code></td></tr>
+          <tr><td>Hall Admin</td><td><code>male_admin1</code> / <code>male@2024</code></td></tr>
+          <tr><td>Provost</td><td><code>provost_male</code> / <code>provost@2024</code></td></tr>
+          <tr><td>Registrar</td><td><code>registrar</code> / <code>registrar@2024</code></td></tr>
+          <tr><td>Cook</td><td><code>cook_male</code> / <code>cook@2024</code></td></tr>
+          <tr><td>Distributor</td><td><code>serve_male</code> / <code>serve@2024</code></td></tr>
+          <tr><td>Student</td><td>Student ID / Student ID (first login)</td></tr>
+        </table>
+      </details>
+    </div>
+  </div>
+</div>
+</body>
+</html>

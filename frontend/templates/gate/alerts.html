@@ -1,0 +1,41 @@
+{% extends "base.html" %}
+{% from "_macros.html" import hall_badge, empty, hall_select with context %}
+{% block title %}Alerts{% endblock %}
+{% block page_title %}Alerts{% endblock %}
+{% block page_sub %}Raised automatically: late-night gate movements and students who come to dining without a meal{% endblock %}
+{% block content %}
+<div class="d-flex flex-wrap gap-2 align-items-center mb-3">
+  <div class="seg">
+    <a href="{{ url_for('gate.alerts', show='open', kind=kind, hall=hall_filter) }}" class="{{ 'on' if show=='open' }}">Open</a>
+    <a href="{{ url_for('gate.alerts', show='all', kind=kind, hall=hall_filter) }}" class="{{ 'on' if show=='all' }}">All</a>
+  </div>
+  <div class="seg">
+    <a href="{{ url_for('gate.alerts', show=show, hall=hall_filter) }}" class="{{ 'on' if not kind }}">Everything</a>
+    <a href="{{ url_for('gate.alerts', show=show, kind='gate', hall=hall_filter) }}" class="{{ 'on' if kind=='gate' }}"><i class="fa fa-door-open me-1"></i>Gate</a>
+    <a href="{{ url_for('gate.alerts', show=show, kind='dining', hall=hall_filter) }}" class="{{ 'on' if kind=='dining' }}"><i class="fa fa-utensils me-1"></i>Dining</a>
+  </div>
+  {% if current_user.writable_halls and alerts %}
+  <form method="POST" action="{{ url_for('gate.resolve_all') }}" class="ms-auto" data-confirm="Mark every open alert as resolved?">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="btn btn-soft btn-sm"><i class="fa fa-check-double me-1"></i>Resolve all</button></form>
+  {% endif %}
+</div>
+<div class="card-x"><div class="bd flush">
+  {% if alerts %}
+  {% for a in alerts %}
+  <div class="feed-item" style="{{ 'opacity:.55' if a.resolved }}">
+    <span class="timeline-dot" style="background:{{ '#ef4444' if a.level=='danger' else '#f59e0b' }}"></span>
+    {% if a.student %}<img class="av av-sm" src="{{ url_for('main.user_photo', user_id=a.user_id) }}" alt="">{% endif %}
+    <div class="flex-grow-1 min-w-0">
+      <div class="fw-semibold">{{ a.title }}</div>
+      <div class="small text-ink-2">{{ a.message }}</div>
+      <div class="small text-ink-3">{{ a.created_at|dt }} · {{ hall_badge(a.hall) }}</div>
+    </div>
+    {% if not a.resolved and current_user.can_write_hall(a.hall) %}
+    <form method="POST" action="{{ url_for('gate.resolve_alert', aid=a.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <button class="btn btn-sm btn-soft"><i class="fa fa-check"></i> Resolve</button></form>
+    {% elif a.resolved %}<span class="b b-mute">Resolved</span>{% endif %}
+  </div>
+  {% endfor %}
+  {% else %}{{ empty('fa-bell-slash', 'No alerts', 'Movements after the curfew hour will show up here.') }}{% endif %}
+</div></div>
+{% endblock %}
